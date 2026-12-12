@@ -8,7 +8,7 @@ Core and ships its own client for the Paperless-ngx REST API, `aiopaperless`.
 
 | Path | Content |
 | --- | --- |
-| `custom_components/paperless_ngx/` | The integration: config flow, coordinators, sensor and update platforms, diagnostics, `manifest.json`, `quality_scale.yaml`, `translations/en.json`, `icons.json` and the brand images in `brand/` |
+| `custom_components/paperless_ngx/` | The integration: config flow, coordinators, sensor, to-do and update platforms, diagnostics, `manifest.json`, `quality_scale.yaml`, `translations/en.json`, `icons.json` and the brand images in `brand/` |
 | `custom_components/paperless_ngx/aiopaperless/` | Our async client library. It lives inside the integration so the release zip ships it |
 | `lib/aiopaperless/` | Packaging of the client as a standalone wheel (`pyproject.toml`), its README and its tests |
 | `tests/` | Integration tests with `pytest-homeassistant`, Syrupy snapshots in `snapshots/`, JSON fixtures in `fixtures/` |

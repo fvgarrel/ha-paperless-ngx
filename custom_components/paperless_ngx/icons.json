@@ -79,6 +79,14 @@
       "tag_count": {
         "default": "mdi:tag"
       }
+    },
+    "todo": {
+      "inbox": {
+        "default": "mdi:tray-full",
+        "state": {
+          "0": "mdi:tray"
+        }
+      }
     }
   }
 }

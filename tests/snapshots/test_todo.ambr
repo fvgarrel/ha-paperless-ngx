@@ -1,0 +1,89 @@
+# serializer version: 1
+# name: test_todo_items
+  list([
+    dict({
+      'description': '''
+        **Created:** 2026-12-12  
+        [Open in Paperless-ngx](http://paperless.example.com/documents/3/details)
+      ''',
+      'status': 'needs_action',
+      'summary': 'scan.pdf',
+      'uid': '3',
+    }),
+    dict({
+      'description': '''
+        **Created:** 2026-12-10  
+        **Tags:** Insurance \*2027\*  
+        **Read only**  
+        [Open in Paperless-ngx](http://paperless.example.com/documents/2/details)
+      ''',
+      'status': 'needs_action',
+      'summary': 'Car insurance 2027',
+      'uid': '2',
+    }),
+    dict({
+      'description': '''
+        **Correspondent:** Stadtwerke  
+        **Document type:** Bill  
+        **Created:** 2026-12-01  
+        **Tags:** Invoice  
+        **ASN:** 42  
+        [Open in Paperless-ngx](http://paperless.example.com/documents/1/details)
+      ''',
+      'status': 'needs_action',
+      'summary': 'Electricity bill December',
+      'uid': '1',
+    }),
+  ])
+# ---
+# name: test_todo_platform[todo.paperless_ngx_inbox-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': None,
+    'config_entry_id': <ANY>,
+    'config_subentry_id': None,
+    'device_class': None,
+    'device_id': <DeviceEntry identifiers=[('paperless_ngx', '0KLG00V55WEVTJ0CJHM0GADNGH')]>,
+    'disabled_by': None,
+    'domain': 'todo',
+    'entity_category': None,
+    'entity_id': 'todo.paperless_ngx_inbox',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': 'Inbox',
+    'options': dict({
+    }),
+    'original_device_class': None,
+    'original_icon': None,
+    'original_name': 'Inbox',
+    'platform': 'paperless_ngx',
+    'previous_unique_id': None,
+    'suggested_object_id': None,
+    'supported_features': <TodoListEntityFeature: 4>,
+    'translation_key': 'inbox',
+    'unique_id': '0KLG00V55WEVTJ0CJHM0GADNGH_inbox',
+    'unit_of_measurement': None,
+  })
+# ---
+# name: test_todo_platform[todo.paperless_ngx_inbox-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Paperless-ngx Inbox',
+      <EntityStateAttribute.SUPPORTED_FEATURES: 'supported_features'>: <TodoListEntityFeature: 4>,
+    }),
+    'context': <ANY>,
+    'entity_id': 'todo.paperless_ngx_inbox',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '3',
+  })
+# ---

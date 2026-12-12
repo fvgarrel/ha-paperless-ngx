@@ -16,10 +16,25 @@ async def async_get_config_entry_diagnostics(
     # The status coordinator has no data if its first refresh failed,
     # e.g. because the user lacks the system status permission.
     status = entry.runtime_data.status.data
+    # Titles and names of documents are personal data, so only counts are
+    # included.
+    inbox = entry.runtime_data.inbox.data_or_none
     return {
         "pngx_version": entry.runtime_data.status.api.server_version,
         "data": {
             "statistics": statistics.to_dict(),
             "status": status.to_dict() if status is not None else None,
+            "inbox": (
+                {
+                    "documents": len(inbox.documents),
+                    "read_only_documents": sum(
+                        document.user_can_change is False
+                        for document in inbox.documents
+                    ),
+                    "inbox_tags": len(inbox.inbox_tags),
+                }
+                if inbox is not None
+                else None
+            ),
         },
     }

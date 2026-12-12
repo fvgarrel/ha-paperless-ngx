@@ -1,6 +1,8 @@
 """Common fixtures for the Paperless-ngx tests."""
 
-from collections.abc import Generator
+from collections.abc import Awaitable, Callable, Generator
+from dataclasses import replace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 
 import pytest
@@ -8,11 +10,18 @@ from pytest_homeassistant.common import MockConfigEntry, load_json_object_fixtur
 from yarl import URL
 
 from custom_components.paperless_ngx.aiopaperless import (
+    Correspondent,
+    CorrespondentsResource,
+    Document,
     DocumentsResource,
+    DocumentType,
+    DocumentTypesResource,
     Profile,
     RemoteVersion,
     Statistics,
     SystemStatus,
+    Tag,
+    TagsResource,
     UiSettings,
 )
 from custom_components.paperless_ngx.const import DOMAIN
@@ -64,6 +73,12 @@ def mock_ui_settings_data() -> Generator[MagicMock]:
     return load_json_object_fixture("test_data_ui_settings.json", DOMAIN)
 
 
+@pytest.fixture
+def mock_inbox_data() -> dict[str, Any]:
+    """Return test data of the inbox and the objects it refers to."""
+    return load_json_object_fixture("test_data_inbox.json", DOMAIN)
+
+
 @pytest.fixture(autouse=True)
 def mock_paperless(
     mock_statistic_data: MagicMock,
@@ -71,6 +86,7 @@ def mock_paperless(
     mock_remote_version_data: MagicMock,
     mock_profile_data: MagicMock,
     mock_ui_settings_data: MagicMock,
+    mock_inbox_data: dict[str, Any],
 ) -> Generator[AsyncMock]:
     """Mock the Paperless-ngx client."""
     with (
@@ -91,6 +107,24 @@ def mock_paperless(
         paperless.initialize.return_value = None
         paperless.documents = create_autospec(DocumentsResource, instance=True)
         paperless.documents.next_asn.return_value = 100
+        paperless.documents.list.return_value = [
+            Document.from_dict(item) for item in mock_inbox_data["documents"]
+        ]
+        paperless.documents.update.side_effect = _update_document(mock_inbox_data)
+        paperless.tags = create_autospec(TagsResource, instance=True)
+        paperless.tags.list.return_value = [
+            Tag.from_dict(item) for item in mock_inbox_data["tags"]
+        ]
+        paperless.correspondents = create_autospec(
+            CorrespondentsResource, instance=True
+        )
+        paperless.correspondents.list.return_value = [
+            Correspondent.from_dict(item) for item in mock_inbox_data["correspondents"]
+        ]
+        paperless.document_types = create_autospec(DocumentTypesResource, instance=True)
+        paperless.document_types.list.return_value = [
+            DocumentType.from_dict(item) for item in mock_inbox_data["document_types"]
+        ]
         paperless.statistics.return_value = Statistics.from_dict(mock_statistic_data)
         paperless.system_status.return_value = SystemStatus.from_dict(mock_status_data)
         paperless.remote_version.return_value = RemoteVersion.from_dict(
@@ -99,6 +133,38 @@ def mock_paperless(
         paperless.ui_settings.return_value = UiSettings.from_dict(mock_ui_settings_data)
 
         yield paperless
+
+
+def _update_document(
+    inbox_data: dict[str, Any],
+) -> Callable[..., Awaitable[Document]]:
+    """Return a stand-in for documents.update that answers like the server."""
+    inbox_tags = {tag["id"] for tag in inbox_data["tags"] if tag["is_inbox_tag"]}
+
+    async def update(
+        document_id: int,
+        *,
+        title: str | None = None,
+        tags: list[int] | None = None,
+        remove_inbox_tags: bool = False,
+    ) -> Document:
+        document = next(
+            Document.from_dict(item)
+            for item in inbox_data["documents"]
+            if item["id"] == document_id
+        )
+        new_tags = document.tags if tags is None else list(tags)
+        if remove_inbox_tags:
+            new_tags = [tag for tag in new_tags if tag not in inbox_tags]
+        # Responses to changes carry the full permissions instead.
+        return replace(
+            document,
+            title=document.title if title is None else title,
+            tags=new_tags,
+            user_can_change=None,
+        )
+
+    return update
 
 
 @pytest.fixture
