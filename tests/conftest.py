@@ -3,10 +3,15 @@
 from collections.abc import Generator
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from pypaperless.models import RemoteVersion, Statistic, Status
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, load_json_object_fixture
+from yarl import URL
 
+from custom_components.paperless_ngx.aiopaperless import (
+    RemoteVersion,
+    Statistics,
+    Status,
+)
 from custom_components.paperless_ngx.const import DOMAIN
 from homeassistant.core import HomeAssistant
 
@@ -50,42 +55,27 @@ def mock_paperless(
     mock_status_data: MagicMock,
     mock_remote_version_data: MagicMock,
 ) -> Generator[AsyncMock]:
-    """Mock the pypaperless.Paperless client."""
+    """Mock the Paperless-ngx client."""
     with (
         patch(
-            "custom_components.paperless_ngx.coordinator.Paperless",
+            "custom_components.paperless_ngx.PaperlessClient",
             autospec=True,
         ) as paperless_mock,
         patch(
-            "custom_components.paperless_ngx.config_flow.Paperless",
-            new=paperless_mock,
-        ),
-        patch(
-            "custom_components.paperless_ngx.Paperless",
+            "custom_components.paperless_ngx.config_flow.PaperlessClient",
             new=paperless_mock,
         ),
     ):
         paperless = paperless_mock.return_value
 
-        paperless.base_url = "http://paperless.example.com/"
-        paperless.host_version = "2.3.0"
+        paperless.server_url = URL("http://paperless.example.com/")
+        paperless.server_version = "2.3.0"
         paperless.initialize.return_value = None
-        paperless.documents = MagicMock()
-        paperless.documents.get_next_asn = AsyncMock(return_value=100)
-        paperless.statistics = AsyncMock(
-            return_value=Statistic.create_with_data(
-                paperless, data=mock_statistic_data, fetched=True
-            )
-        )
-        paperless.status = AsyncMock(
-            return_value=Status.create_with_data(
-                paperless, data=mock_status_data, fetched=True
-            )
-        )
-        paperless.remote_version = AsyncMock(
-            return_value=RemoteVersion.create_with_data(
-                paperless, data=mock_remote_version_data, fetched=True
-            )
+        paperless.next_asn.return_value = 100
+        paperless.statistics.return_value = Statistics.from_dict(mock_statistic_data)
+        paperless.status.return_value = Status.from_dict(mock_status_data)
+        paperless.remote_version.return_value = RemoteVersion.from_dict(
+            mock_remote_version_data
         )
 
         yield paperless

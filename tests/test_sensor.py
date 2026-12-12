@@ -1,14 +1,6 @@
 """Tests for Paperless-ngx sensor platform."""
 
 from freezegun.api import FrozenDateTimeFactory
-from pypaperless.exceptions import (
-    AsnRequestError,
-    PaperlessConnectionError,
-    PaperlessForbiddenError,
-    PaperlessInactiveOrDeletedError,
-    PaperlessInvalidTokenError,
-)
-from pypaperless.models import Statistic
 import pytest
 from pytest_homeassistant.common import (
     AsyncMock,
@@ -19,6 +11,14 @@ from pytest_homeassistant.common import (
     snapshot_platform,
 )
 
+from custom_components.paperless_ngx.aiopaperless import (
+    PaperlessConnectionError,
+    PaperlessForbiddenError,
+    PaperlessInactiveUserError,
+    PaperlessInvalidTokenError,
+    PaperlessResponseError,
+    Statistics,
+)
 from custom_components.paperless_ngx.coordinator import UPDATE_INTERVAL_STATISTICS
 from homeassistant.const import STATE_UNAVAILABLE, Platform
 from homeassistant.core import HomeAssistant
@@ -55,9 +55,7 @@ async def test_statistic_sensor_state(
 
     # update to 420 documents
     mock_paperless.statistics = AsyncMock(
-        return_value=Statistic.create_with_data(
-            mock_paperless, data=mock_statistic_data_update, fetched=True
-        )
+        return_value=Statistics.from_dict(mock_statistic_data_update)
     )
 
     freezer.tick(UPDATE_INTERVAL_STATISTICS)
@@ -78,7 +76,7 @@ async def test_next_asn_sensor_state(
     state = hass.states.get("sensor.paperless_ngx_next_archive_serial_number")
     assert state.state == "100"
 
-    mock_paperless.documents.get_next_asn.return_value = 101
+    mock_paperless.next_asn.return_value = 101
 
     freezer.tick(UPDATE_INTERVAL_STATISTICS)
     async_fire_time_changed(hass)
@@ -95,7 +93,7 @@ async def test_next_asn_sensor_unavailable_on_error(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Ensure the next ASN sensor becomes unavailable on API errors."""
-    mock_paperless.documents.get_next_asn.side_effect = AsnRequestError
+    mock_paperless.next_asn.side_effect = PaperlessResponseError
 
     freezer.tick(UPDATE_INTERVAL_STATISTICS)
     async_fire_time_changed(hass)
@@ -111,7 +109,7 @@ async def test_next_asn_sensor_unavailable_on_error(
     [
         (PaperlessForbiddenError, "420"),
         (PaperlessConnectionError, "420"),
-        (PaperlessInactiveOrDeletedError, STATE_UNAVAILABLE),
+        (PaperlessInactiveUserError, STATE_UNAVAILABLE),
         (PaperlessInvalidTokenError, STATE_UNAVAILABLE),
     ],
 )
@@ -136,9 +134,7 @@ async def test__statistic_sensor_state_on_error(
 
     # recover from not auth errors
     mock_paperless.statistics = AsyncMock(
-        return_value=Statistic.create_with_data(
-            mock_paperless, data=mock_statistic_data_update, fetched=True
-        )
+        return_value=Statistics.from_dict(mock_statistic_data_update)
     )
 
     freezer.tick(UPDATE_INTERVAL_STATISTICS)

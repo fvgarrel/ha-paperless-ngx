@@ -34,10 +34,7 @@
             'unapplied_migrations': list([
             ]),
           }),
-          'status': dict({
-            '__type': "<enum 'StatusType'>",
-            'repr': "<StatusType.OK: 'OK'>",
-          }),
+          'status': 'OK',
           'type': 'sqlite',
           'url': '/config/data/db.sqlite3',
         }),
@@ -50,35 +47,20 @@
         }),
         'tasks': dict({
           'celery_error': None,
-          'celery_status': dict({
-            '__type': "<enum 'StatusType'>",
-            'repr': "<StatusType.OK: 'OK'>",
-          }),
+          'celery_status': 'OK',
           'celery_url': 'celery@ca5234a0-paperless-ngx',
           'classifier_error': None,
           'classifier_last_trained': '2025-05-25T15:05:15.824671+00:00',
-          'classifier_status': dict({
-            '__type': "<enum 'StatusType'>",
-            'repr': "<StatusType.OK: 'OK'>",
-          }),
+          'classifier_status': 'OK',
           'index_error': None,
           'index_last_modified': '2025-05-25T00:00:27.053090+02:00',
-          'index_status': dict({
-            '__type': "<enum 'StatusType'>",
-            'repr': "<StatusType.OK: 'OK'>",
-          }),
+          'index_status': 'OK',
           'redis_error': None,
-          'redis_status': dict({
-            '__type': "<enum 'StatusType'>",
-            'repr': "<StatusType.OK: 'OK'>",
-          }),
+          'redis_status': 'OK',
           'redis_url': 'redis://localhost:6379',
           'sanity_check_error': None,
           'sanity_check_last_run': '2025-05-24T22:30:21.005536+00:00',
-          'sanity_check_status': dict({
-            '__type': "<enum 'StatusType'>",
-            'repr': "<StatusType.OK: 'OK'>",
-          }),
+          'sanity_check_status': 'OK',
         }),
       }),
     }),

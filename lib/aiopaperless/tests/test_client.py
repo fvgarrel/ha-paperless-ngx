@@ -20,10 +20,9 @@ from aiopaperless import (
     Statistics,
     Status,
 )
+from conftest import TOKEN, MockPaperless, load_fixture
 import pytest
 from yarl import URL
-
-from .conftest import TOKEN, MockPaperless, load_fixture
 
 SERVER_URL = "https://paperless.example.com"
 
@@ -42,6 +41,18 @@ SERVER_URL = "https://paperless.example.com"
 def test_base_url(url: str, expected: str) -> None:
     """The API base URL is derived from any form of the server URL."""
     assert PaperlessClient(url, TOKEN).base_url == URL(expected)
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://paperless.example.com/api/", "https://paperless.example.com/"),
+        ("http://192.168.1.2:8000/paperless", "http://192.168.1.2:8000/paperless/"),
+    ],
+)
+def test_server_url(url: str, expected: str) -> None:
+    """The web interface URL is the API URL without /api/."""
+    assert PaperlessClient(url, TOKEN).server_url == URL(expected)
 
 
 def test_repr_hides_token() -> None:

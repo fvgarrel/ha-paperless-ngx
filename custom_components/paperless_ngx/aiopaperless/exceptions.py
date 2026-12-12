@@ -6,7 +6,7 @@ class PaperlessError(Exception):
 
     def __init__(
         self,
-        message: str,
+        message: str = "",
         *,
         status: int | None = None,
         detail: str | None = None,

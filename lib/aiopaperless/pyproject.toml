@@ -20,3 +20,12 @@ dependencies = [
 # package for PyPI later: `uv build --wheel lib/aiopaperless`.
 [tool.hatch.build.targets.wheel.force-include]
 "../../custom_components/paperless_ngx/aiopaperless" = "aiopaperless"
+
+# The library tests run without the Home Assistant test plugin:
+# pytest -c lib/aiopaperless/pyproject.toml lib/aiopaperless/tests
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-p no:pytest_homeassistant -p no:respx"
+pythonpath = ["../../custom_components/paperless_ngx"]
+testpaths = ["tests"]

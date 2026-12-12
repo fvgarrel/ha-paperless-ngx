@@ -5,21 +5,21 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import override
 
-from pypaperless import Paperless
-from pypaperless.exceptions import (
-    AsnRequestError,
-    PaperlessConnectionError,
-    PaperlessForbiddenError,
-    PaperlessInactiveOrDeletedError,
-    PaperlessInvalidTokenError,
-)
-from pypaperless.models import Statistic, Status
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .aiopaperless import (
+    PaperlessAuthenticationError,
+    PaperlessClient,
+    PaperlessConnectionError,
+    PaperlessError,
+    PaperlessForbiddenError,
+    PaperlessInactiveUserError,
+    Statistics,
+    Status,
+)
 from .const import DOMAIN, LOGGER
 
 type PaperlessConfigEntry = ConfigEntry[PaperlessData]
@@ -47,7 +47,7 @@ class PaperlessCoordinator[DataT](DataUpdateCoordinator[DataT]):
         self,
         hass: HomeAssistant,
         entry: PaperlessConfigEntry,
-        api: Paperless,
+        api: PaperlessClient,
         name: str,
         update_interval: timedelta,
     ) -> None:
@@ -72,20 +72,25 @@ class PaperlessCoordinator[DataT](DataUpdateCoordinator[DataT]):
                 translation_domain=DOMAIN,
                 translation_key="cannot_connect",
             ) from err
-        except PaperlessInvalidTokenError as err:
-            raise ConfigEntryAuthFailed(
-                translation_domain=DOMAIN,
-                translation_key="invalid_api_key",
-            ) from err
-        except PaperlessInactiveOrDeletedError as err:
+        except PaperlessInactiveUserError as err:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN,
                 translation_key="user_inactive_or_deleted",
+            ) from err
+        except PaperlessAuthenticationError as err:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN,
+                translation_key="invalid_api_key",
             ) from err
         except PaperlessForbiddenError as err:
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="forbidden",
+            ) from err
+        except PaperlessError as err:
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="unknown",
             ) from err
 
     @abstractmethod
@@ -93,14 +98,14 @@ class PaperlessCoordinator[DataT](DataUpdateCoordinator[DataT]):
         """Update data via paperless-ngx API."""
 
 
-class PaperlessStatisticCoordinator(PaperlessCoordinator[Statistic]):
+class PaperlessStatisticCoordinator(PaperlessCoordinator[Statistics]):
     """Coordinator to manage Paperless-ngx statistic updates."""
 
     def __init__(
         self,
         hass: HomeAssistant,
         entry: PaperlessConfigEntry,
-        api: Paperless,
+        api: PaperlessClient,
     ) -> None:
         """Initialize Paperless-ngx status coordinator."""
         super().__init__(
@@ -112,7 +117,7 @@ class PaperlessStatisticCoordinator(PaperlessCoordinator[Statistic]):
         )
 
     @override
-    async def _async_update_data_internal(self) -> Statistic:
+    async def _async_update_data_internal(self) -> Statistics:
         """Fetch statistics data from API endpoint."""
         return await self.api.statistics()
 
@@ -124,7 +129,7 @@ class PaperlessStatusCoordinator(PaperlessCoordinator[Status]):
         self,
         hass: HomeAssistant,
         entry: PaperlessConfigEntry,
-        api: Paperless,
+        api: PaperlessClient,
     ) -> None:
         """Initialize Paperless-ngx status coordinator."""
         super().__init__(
@@ -148,7 +153,7 @@ class PaperlessAsnCoordinator(PaperlessCoordinator[int]):
         self,
         hass: HomeAssistant,
         entry: PaperlessConfigEntry,
-        api: Paperless,
+        api: PaperlessClient,
     ) -> None:
         """Initialize Paperless-ngx ASN coordinator."""
         super().__init__(
@@ -162,7 +167,4 @@ class PaperlessAsnCoordinator(PaperlessCoordinator[int]):
     @override
     async def _async_update_data_internal(self) -> int:
         """Fetch the next archive serial number from the API."""
-        try:
-            return await self.api.documents.get_next_asn()
-        except AsnRequestError as err:
-            raise UpdateFailed from err
+        return await self.api.next_asn()

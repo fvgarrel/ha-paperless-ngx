@@ -9,9 +9,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 # Let Home Assistant install its httpx alias before respx is imported.
 addopts = "-p no:respx"
-# custom_components/paperless_ngx makes the client importable as `aiopaperless`
-# for its own tests in lib/aiopaperless/tests.
-pythonpath = [".", "custom_components/paperless_ngx"]
+pythonpath = ["."]
 testpaths = ["tests"]
 
 # Ruff configuration taken from Home Assistant Core, so the code keeps
@@ -239,6 +237,10 @@ mark-parentheses = false
 "homeassistant.helpers.config_validation.has_at_least_one_key".msg = "use probatio.AtLeastOne instead"
 "homeassistant.helpers.config_validation.has_at_most_one_key".msg = "use probatio.AtMostOne instead"
 "__future__.annotations".msg = "It should not be needed because Home Assistant requires Python 3.14+"
+
+[tool.ruff.lint.per-file-ignores]
+# The client library tests run with lib/aiopaperless as rootdir, outside a package.
+"lib/aiopaperless/tests/*" = ["INP001"]
 
 [tool.ruff.lint.isort]
 force-sort-within-sections = true

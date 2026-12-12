@@ -12,8 +12,8 @@ class ServiceStatus(StrEnum):
     """Health of a service reported by the system status endpoint."""
 
     OK = "OK"
-    WARNING = "WARNING"
     ERROR = "ERROR"
+    WARNING = "WARNING"
     UNKNOWN = "UNKNOWN"
 
     @classmethod

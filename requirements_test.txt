@@ -4,4 +4,3 @@ pytest-cov==7.1.0
 ruff==0.17.6
 mypy==2.4.1
 mashumaro==3.23
-pypaperless==5.2.3

@@ -44,5 +44,5 @@ All exceptions derive from `PaperlessError` and carry `status` and `detail`:
 The tests run against a local aiohttp server and do not use the Home Assistant test plugin:
 
 ```shell
-pytest -p no:pytest_homeassistant lib/aiopaperless/tests
+pytest -c lib/aiopaperless/pyproject.toml lib/aiopaperless/tests
 ```

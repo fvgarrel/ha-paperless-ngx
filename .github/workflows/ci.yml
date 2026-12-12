@@ -56,8 +56,7 @@ jobs:
         # The library tests run without the Home Assistant test plugin.
         # The coverage limit is checked after the integration tests below.
         run: >-
-          pytest lib/aiopaperless/tests
-          -p no:pytest_homeassistant
+          pytest -c lib/aiopaperless/pyproject.toml lib/aiopaperless/tests
           --cov
           --cov-report=
           --cov-fail-under=0

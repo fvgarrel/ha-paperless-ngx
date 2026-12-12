@@ -78,6 +78,11 @@ class PaperlessClient:
         return f"{type(self).__name__}(base_url={str(self._base_url)!r})"
 
     @property
+    def server_url(self) -> URL:
+        """Return the URL of the Paperless-ngx web interface."""
+        return self._base_url.with_path(self._base_url.path.removesuffix("api/"))
+
+    @property
     def base_url(self) -> URL:
         """Return the base URL of the API."""
         return self._base_url
