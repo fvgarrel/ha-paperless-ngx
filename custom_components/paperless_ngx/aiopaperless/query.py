@@ -22,9 +22,8 @@ from .fields import (
     Ordering,
     SortableField,
     compile_conditions,
-    id_of,
 )
-from .models import Document, PaperlessEntity, parse_model
+from .models import Document, PaperlessEntity, id_of, parse_model
 
 # Objects per page when only the IDs of the matches are requested.
 ID_PAGE_SIZE: Final = 10_000

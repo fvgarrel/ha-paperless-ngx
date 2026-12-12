@@ -116,7 +116,7 @@ def mock_paperless(
         paperless.documents = _resource(DocumentsResource)
         paperless.documents.next_asn.return_value = 100
         paperless.documents.to_list.return_value = [
-            Document.from_dict(item) for item in mock_inbox_data["documents"]
+            document_server.load(item) for item in mock_inbox_data["documents"]
         ]
         paperless.documents.get.side_effect = document_server.get
         paperless.correspondents = _resource(CorrespondentsResource)
@@ -219,12 +219,18 @@ class DocumentServer:
         self.requests: list[tuple[str, str, Any]] = []
         self.transport = create_autospec(Transport, instance=True)
         self.transport.request.side_effect = self._request
+        # Copies of documents share the transport, like the real one.
+        self.transport.__deepcopy__.return_value = self.transport
+
+    def load(self, data: dict[str, Any]) -> Document:
+        """Return a document loaded through the server."""
+        return parse_model(Document, copy.deepcopy(data), transport=self.transport)
 
     async def get(self, document_id: int) -> Document:
-        """Return a document loaded through the server."""
+        """Return a document as documents.get() loads it."""
         if (data := self.documents.get(document_id)) is None:
             raise PaperlessNotFoundError
-        return parse_model(Document, copy.deepcopy(data), transport=self.transport)
+        return self.load(data)
 
     async def _request(
         self, method: str, path: str, *, json_body: Any = None, **kwargs: Any
@@ -232,7 +238,8 @@ class DocumentServer:
         """Change a document like the server and return the response."""
         self.requests.append((method, path, json_body))
         assert method == "PATCH"
-        data = self.documents[int(path.split("/")[1])]
+        if (data := self.documents.get(int(path.split("/")[1]))) is None:
+            raise PaperlessNotFoundError
         body = dict(json_body)
         if body.pop("remove_inbox_tags", False):
             # Inbox tags that the change adds stay.

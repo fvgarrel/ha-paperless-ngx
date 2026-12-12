@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from typing import Any
-from unittest.mock import AsyncMock, call
+from unittest.mock import AsyncMock
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
@@ -210,7 +210,8 @@ async def test_complete_item(
 
     await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
 
-    mock_paperless.documents.get.assert_called_once_with(1)
+    # Only the flag is sent, so the listed document is copied, not loaded.
+    mock_paperless.documents.get.assert_not_called()
     assert document_server.requests == [
         ("PATCH", "documents/1/", {"remove_inbox_tags": True})
     ]
@@ -263,6 +264,14 @@ async def test_rename_item(
         # The listed document is replaced, not changed in place.
         assert listed.title == "Electricity bill December"
         assert not listed.is_changed
+        [saved] = [
+            document
+            for document in mock_config_entry.runtime_data.inbox.data.documents
+            if document.id == 1
+        ]
+        assert saved.title == "Electricity 12/2026"
+        # Responses to changes leave it out; it is kept.
+        assert saved.user_can_change is True
         [item] = [item for item in await _items(hass_ws_client) if item["uid"] == "1"]
         assert item["summary"] == "Electricity 12/2026"
         assert item["status"] == TodoItemStatus.NEEDS_ACTION
@@ -339,7 +348,8 @@ async def test_reopen_item(
         document_server.documents[1]["tags"].append(5)
         await _update_item(hass, item="1", status=TodoItemStatus.NEEDS_ACTION)
 
-    assert mock_paperless.documents.get.call_args_list == [call(1), call(1)]
+    # The tags are sent as a whole list, so the current document is loaded.
+    mock_paperless.documents.get.assert_called_once_with(1)
     assert document_server.requests == [
         ("PATCH", "documents/1/", {"remove_inbox_tags": True}),
         ("PATCH", "documents/1/", {"tags": [3, 5, 1]}),
@@ -758,6 +768,35 @@ async def test_due_date_rejected_message(
         "document": "Electricity bill December",
         "errors": 'custom_fields: field: Invalid pk "1" - object does not exist.',
     }
+
+
+@WITH_DUE_DATES
+@pytest.mark.parametrize(
+    ("side_effect", "expected_error", "translation_key"),
+    [
+        (PaperlessNotFoundError(), ServiceValidationError, "document_not_found"),
+        (PaperlessForbiddenError(), HomeAssistantError, "document_read_only"),
+        (PaperlessConnectionError(), HomeAssistantError, "cannot_connect"),
+    ],
+)
+async def test_due_date_load_errors(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    document_server: DocumentServer,
+    side_effect: PaperlessError,
+    expected_error: type[HomeAssistantError],
+    translation_key: str,
+) -> None:
+    """Errors while loading the current document are translated too."""
+    await setup_integration(hass, mock_config_entry)
+    mock_paperless.documents.get.side_effect = side_effect
+
+    with pytest.raises(expected_error) as err:
+        await _update_item(hass, item="1", due_date="2027-01-10")
+
+    assert err.value.translation_key == translation_key
+    assert document_server.requests == []
 
 
 @WITH_DUE_DATES

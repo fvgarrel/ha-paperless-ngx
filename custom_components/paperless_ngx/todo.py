@@ -1,6 +1,7 @@
 """To-do platform for Paperless-ngx: the documents in the inbox."""
 
 from collections.abc import Coroutine, Mapping
+import copy
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 import re
@@ -265,7 +266,7 @@ class PaperlessInboxTodoListEntity(
         if due is None:
             document.remove_custom_field(self._due_date_field_id)
         else:
-            document.set_custom_field(self._due_date_field_id, due.isoformat())
+            document.set_custom_field(self._due_date_field_id, due)
 
     def _document(self, uid: str | None) -> Document:
         """Return the document of an item, or raise if it is not in the inbox."""
@@ -307,12 +308,16 @@ class PaperlessInboxTodoListEntity(
                 translation_placeholders={"document": self._summary(document)},
             )
 
-        # Change the current document, so changes made meanwhile in
-        # Paperless-ngx are kept. The documents of the coordinator are never
-        # changed in place.
-        current = await self._async_request(
-            document, self.coordinator.api.documents.get(document.id)
-        )
+        # The documents of the coordinator are never changed in place.
+        if reopen or set_due:
+            # Tags and custom fields are sent as whole lists, so they start
+            # from the current document to keep changes made meanwhile.
+            current = await self._async_request(
+                document, self.coordinator.api.documents.get(document.id)
+            )
+        else:
+            # Only the changed title is sent, so a copy needs no request.
+            current = copy.deepcopy(document)
         if title is not None:
             current.title = title
         if completion is not None and reopen:

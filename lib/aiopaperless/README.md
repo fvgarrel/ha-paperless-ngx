@@ -138,15 +138,19 @@ async for document in client.documents.where(lambda d: d.is_in_inbox):
 | `document.custom_field_value(field, default=None)` | The value of a custom field, by the field or its ID; `default` if it is not on the document |
 | `document.set_custom_field(field, value)`, `document.remove_custom_field(field)` | Set the value of a custom field (and add the field if it is missing), or remove the field |
 
-- `id`, `added`, `original_file_name` and `user_can_change` cannot be changed; assigning them raises
-  `AttributeError`. Responses to changes leave out `user_can_change`, so `save()` keeps it.
+- `id`, `added`, `original_file_name` and `user_can_change` cannot be changed: they are `Final` for type
+  checkers, and assigning them raises `AttributeError`. Responses to changes leave out `user_can_change`, so
+  `save()` keeps it.
+- A field changed while `save()` waits for the server keeps its value and stays changed.
 - Paperless-ngx replaces the whole list of custom fields when it changes, so `save()` sends the whole list.
-  Values are JSON values, for example an ISO date text for a date field.
+  Values are JSON values, for example an ISO date text for a date field. `set_custom_field()` turns a `date`
+  into an ISO date text and raises `TypeError` for values that are not JSON.
 - There are no transactions and no conflict checks: Paperless-ngx has neither. Since `save()` sends only the
   changed fields, it does not overwrite changes to other fields made meanwhile; for lists such as the tags,
   the last change wins.
 - A document that was not loaded through a client, such as one built with `dataclasses.replace()`, raises
-  `RuntimeError` in `save()`, `refresh()` and `delete()`. A deep copy can be saved and tracks its own changes.
+  `RuntimeError` in `save()`, `refresh()` and `delete()`; its lists are copies. A deep copy (`copy.deepcopy()`)
+  can be saved and tracks its own changes.
 - Documents are not hashable, since they can change. Tags, correspondents, document types and custom fields
   stay frozen.
 

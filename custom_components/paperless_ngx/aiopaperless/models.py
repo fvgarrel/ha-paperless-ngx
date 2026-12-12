@@ -13,7 +13,8 @@ import copy
 from dataclasses import Field, dataclass, fields
 from datetime import date, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Self, cast, override
+import json
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Protocol, Self, cast, override
 
 from mashumaro import DataClassDictMixin
 from mashumaro.config import BaseConfig
@@ -46,15 +47,46 @@ class PaperlessModel(DataClassDictMixin):
         serialization_strategy = {str: {"deserialize": _strict_str}}
 
 
+type JsonValue = (
+    str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
+)
+
+
 class PaperlessEntity(PaperlessModel):
     """Base class of the objects of a collection, such as documents or tags.
 
     Every object of a collection has a unique ID. Subclasses declare the id
     field themselves, so that frozen and changeable dataclasses share this
-    base.
+    base, and changeable ones can make it final.
     """
 
-    id: int
+    if TYPE_CHECKING:
+
+        @property
+        def id(self) -> int:
+            """Return the ID of the object."""
+
+
+class HasId(Protocol):
+    """An object with an ID, such as a tag or a correspondent."""
+
+    @property
+    def id(self) -> int:
+        """Return the ID of the object."""
+
+
+def id_of(item: int | HasId) -> int:
+    """Return an ID, or the ID of an object such as a tag."""
+    item_id = item if isinstance(item, int) else getattr(item, "id", None)
+    if isinstance(item_id, bool) or not isinstance(item_id, int):
+        msg = f"Expected an ID or an object with an ID, got {item!r}"
+        raise TypeError(msg)
+    return item_id
+
+
+def field_names(model: type[PaperlessModel]) -> str:
+    """Return the fields of a model as the "fields" parameter lists them."""
+    return ",".join(item.name for item in fields(cast(Any, model)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,17 +114,23 @@ class TrackedEntity(PaperlessEntity):
     _path: ClassVar[str]
     # Fields the server does not let clients change.
     _read_only: ClassVar[frozenset[str]] = frozenset({"id"})
-    # Fields that responses to changes leave out; they keep their value.
+    # Read-only fields that responses to changes leave out; they keep their
+    # value.
     _kept_on_save: ClassVar[frozenset[str]] = frozenset()
     # Whether the endpoint takes the "fields" parameter.
     _limits_fields: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
         """Remember the values of the fields."""
+        # Lists given to the constructor, for example by dataclasses.replace(),
+        # are copied, so that changing them does not change other objects.
+        for item in self._fields():
+            if isinstance(value := getattr(self, item.name), list):
+                object.__setattr__(self, item.name, copy.deepcopy(value))
         # Declared here instead of in the class, where the parser would take
         # them for fields.
         self._transport: Transport | None = None
-        self._take_snapshot()
+        self._snapshot: dict[str, Any] = self._copy_values()
 
     @override
     def __setattr__(self, name: str, value: Any) -> None:
@@ -134,7 +172,7 @@ class TrackedEntity(PaperlessEntity):
         """Load the object again from the server, discarding local changes."""
         transport = self._bound()
         data = await transport.get_json(self._url(), query=self._fields_query([]))
-        self._take_over(parse_model(type(self), data), keep=frozenset())
+        self._take_over(parse_model(type(self), data), keep=frozenset(), sent=None)
 
     async def delete(self) -> None:
         """Delete the object on the server."""
@@ -148,6 +186,7 @@ class TrackedEntity(PaperlessEntity):
         transport = self._bound()
         values = self.to_dict()
         body = {name: values[name] for name in changed} | dict(extra)
+        sent = self._copy_values()
         response = await transport.request(
             "PATCH",
             self._url(),
@@ -155,23 +194,34 @@ class TrackedEntity(PaperlessEntity):
             json_body=body,
         )
         self._take_over(
-            parse_model(type(self), response.json()), keep=self._kept_on_save
+            parse_model(type(self), response.json()),
+            keep=self._kept_on_save,
+            sent=sent,
         )
 
-    def _take_over(self, loaded: Self, *, keep: frozenset[str]) -> None:
-        """Take over the values of an object the server returned."""
+    def _take_over(
+        self, loaded: Self, *, keep: frozenset[str], sent: dict[str, Any] | None
+    ) -> None:
+        """Take over the values of an object the server returned.
+
+        sent holds the values when the request was sent. A field changed
+        while waiting for the server keeps its value and stays changed.
+        """
         for item in self._fields():
-            value = getattr(loaded, item.name)
-            if value is None and item.name in keep:
+            name = item.name
+            value = getattr(loaded, name)
+            if value is None and name in keep:
+                continue
+            if sent is not None and name in sent and getattr(self, name) != sent[name]:
                 continue
             # Also read-only fields, which the server may have changed.
-            object.__setattr__(self, item.name, value)
-        self._take_snapshot()
+            object.__setattr__(self, name, value)
+        self._snapshot = loaded._copy_values()
 
-    def _take_snapshot(self) -> None:
-        """Remember the values of the fields that can be changed."""
-        self._snapshot: dict[str, Any] = {
-            item.name: copy.deepcopy(getattr(self, item.name))
+    def _copy_values(self) -> dict[str, Any]:
+        """Return copies of the values of the fields that can be changed."""
+        return {
+            item.name: _copy(getattr(self, item.name))
             for item in self._fields()
             if item.name not in self._read_only
         }
@@ -188,7 +238,7 @@ class TrackedEntity(PaperlessEntity):
         """
         if not self._limits_fields:
             return None
-        return {"fields": ",".join([item.name for item in self._fields()] + written)}
+        return {"fields": ",".join([field_names(type(self)), *written])}
 
     def _url(self) -> str:
         """Return the path of the object below the API."""
@@ -203,6 +253,15 @@ class TrackedEntity(PaperlessEntity):
             )
             raise RuntimeError(msg)
         return self._transport
+
+
+def _copy(value: Any) -> Any:
+    """Return a copy of a mutable value, such as a list, or the value itself."""
+    return (
+        value
+        if isinstance(value, str | int | float | date | None)
+        else copy.deepcopy(value)
+    )
 
 
 def parse_model[ModelT: PaperlessModel](
@@ -451,17 +510,17 @@ class Document(TrackedEntity):
     _kept_on_save: ClassVar[frozenset[str]] = frozenset({"user_can_change"})
     _limits_fields: ClassVar[bool] = True
 
-    id: int
+    id: Final[int]
     title: str
     tags: list[int]
     correspondent: int | None
     document_type: int | None
     created: date
-    added: datetime
+    added: Final[datetime]
     archive_serial_number: int | None
-    original_file_name: str | None
+    original_file_name: Final[str | None]
     custom_fields: list[CustomFieldInstance]
-    user_can_change: bool | None = None
+    user_can_change: Final[bool | None] = None
 
     @override
     async def save(self, *, remove_inbox_tags: bool = False) -> None:
@@ -476,23 +535,36 @@ class Document(TrackedEntity):
         await self._save({"remove_inbox_tags": True} if remove_inbox_tags else {})
 
     def custom_field_value(self, field: int | CustomField, default: Any = None) -> Any:
-        """Return the value of a custom field, or default if it is not set.
+        """Return the value of a custom field, or default if it is not on it.
 
         The value is the JSON value, for example an ISO date text for a date
         field. A field on the document without a value returns None.
         """
-        field_id = _field_id(field)
+        field_id = id_of(field)
         for instance in self.custom_fields:
             if instance.field == field_id:
                 return instance.value
         return default
 
-    def set_custom_field(self, field: int | CustomField, value: Any) -> None:
+    def set_custom_field(
+        self, field: int | CustomField, value: JsonValue | date
+    ) -> None:
         """Set the value of a custom field, and add the field if it is missing.
 
-        The value is sent as JSON, so a date is an ISO date text.
+        The value is sent as JSON; a date becomes an ISO date text. Raises
+        TypeError for a value that is not JSON.
         """
-        field_id = _field_id(field)
+        field_id = id_of(field)
+        if isinstance(value, datetime):
+            msg = f"Expected a JSON value or a date, got {value!r}"
+            raise TypeError(msg)
+        if isinstance(value, date):
+            value = value.isoformat()
+        try:
+            json.dumps(value, allow_nan=False)
+        except (TypeError, ValueError) as err:
+            msg = f"Expected a JSON value or a date, got {value!r}"
+            raise TypeError(msg) from err
         instance = CustomFieldInstance(field=field_id, value=value)
         for index, current in enumerate(self.custom_fields):
             if current.field == field_id:
@@ -502,19 +574,10 @@ class Document(TrackedEntity):
 
     def remove_custom_field(self, field: int | CustomField) -> None:
         """Remove a custom field from the document, if it is on it."""
-        field_id = _field_id(field)
+        field_id = id_of(field)
         self.custom_fields = [
             instance for instance in self.custom_fields if instance.field != field_id
         ]
-
-
-def _field_id(field: object) -> int:
-    """Return the ID of a custom field, or the ID itself."""
-    field_id = field.id if isinstance(field, CustomField) else field
-    if isinstance(field_id, bool) or not isinstance(field_id, int):
-        msg = f"Expected a custom field or its ID, got {field!r}"
-        raise TypeError(msg)
-    return field_id
 
 
 @dataclass(frozen=True, kw_only=True)

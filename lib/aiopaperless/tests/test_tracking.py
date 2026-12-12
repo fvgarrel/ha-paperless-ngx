@@ -1,8 +1,10 @@
 """Tests for changing documents and saving them with save()."""
 
+import asyncio
 import copy
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import UTC, date, datetime
+import math
 from typing import Any, ClassVar
 
 from aiopaperless import (
@@ -149,6 +151,49 @@ async def test_save_sends_changed_fields(
     assert document.user_can_change is True
 
 
+async def test_save_takes_over_read_only_fields(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """Values the server changed, also read-only ones, are taken over."""
+    document = await _loaded(client, paperless)
+    paperless.reply(
+        "/api/documents/1/",
+        _patch_response(title="Bill", original_file_name="renamed.txt"),
+        method="PATCH",
+    )
+    document.title = "Bill"
+
+    await document.save()
+
+    assert document.original_file_name == "renamed.txt"
+
+
+async def test_change_during_save_is_kept(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """A field changed while save() waits for the server stays changed."""
+    document = await _loaded(client, paperless)
+    paperless.reply(
+        "/api/documents/1/", _patch_response(title="Bill"), method="PATCH", delay=0.05
+    )
+    document.title = "Bill"
+
+    saving = asyncio.create_task(document.save())
+    await asyncio.sleep(0.01)
+    assert paperless.requests
+    document.tags.append(9)
+    document.title = "Other"
+    await saving
+
+    assert document.tags == [1, 2, 3, 9]
+    assert document.title == "Other"
+    # Compared with the values the server returned.
+    assert document.changes == {
+        "tags": FieldChange(old=[3], new=[1, 2, 3, 9]),
+        "title": FieldChange(old="Bill", new="Other"),
+    }
+
+
 async def test_save_without_changes(
     client: PaperlessClient, paperless: MockPaperless
 ) -> None:
@@ -175,6 +220,22 @@ async def test_save_remove_inbox_tags(
     assert request.query == {"fields": f"{DOCUMENT_FIELDS},remove_inbox_tags"}
     assert document.tags == [3]
     assert not document.is_changed
+
+
+async def test_save_remove_inbox_tags_with_changes(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """The flag is sent together with the changed fields."""
+    document = await _loaded(client, paperless)
+    paperless.reply("/api/documents/1/", _patch_response(tags=[3, 4]), method="PATCH")
+    document.tags.append(4)
+
+    await document.save(remove_inbox_tags=True)
+
+    [request] = paperless.requests
+    assert request.json() == {"tags": [1, 2, 3, 4], "remove_inbox_tags": True}
+    assert request.query == {"fields": f"{DOCUMENT_FIELDS},remove_inbox_tags"}
+    assert document.tags == [3, 4]
 
 
 async def test_save_custom_fields(
@@ -286,6 +347,24 @@ async def test_refresh(client: PaperlessClient, paperless: MockPaperless) -> Non
     assert not document.is_changed
 
 
+async def test_refresh_failed(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """A failed refresh keeps the local changes."""
+    document = await _loaded(client, paperless)
+    paperless.reply(
+        "/api/documents/1/",
+        {"detail": "No Document matches the given query."},
+        status=404,
+    )
+    document.title = "Bill"
+
+    with pytest.raises(PaperlessNotFoundError):
+        await document.refresh()
+
+    assert document.changes["title"].new == "Bill"
+
+
 async def test_delete(client: PaperlessClient, paperless: MockPaperless) -> None:
     """Deleting sends DELETE; the server moves the document to the trash."""
     document = await _loaded(client, paperless)
@@ -315,6 +394,34 @@ async def test_documents_of_queries_can_be_saved(
     assert paperless.requests[-1].method == "PATCH"
 
 
+async def test_documents_fetched_by_id_can_be_saved(
+    client: PaperlessClient, paperless: MockPaperless, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Documents fetched by ID after the first page are loaded through the client."""
+    monkeypatch.setattr("aiopaperless.query.DEFAULT_PAGE_SIZE", 1)
+    first = _document_data(id=2)
+    paperless.reply(
+        "/api/documents/",
+        {"count": 2, "next": "https://x/?page=2", "previous": None, "results": [first]},
+    )
+    paperless.then(
+        "/api/documents/",
+        {"count": 2, "next": None, "previous": None, "results": [{"id": 2}, {"id": 1}]},
+    )
+    paperless.then(
+        "/api/documents/",
+        {"count": 1, "next": None, "previous": None, "results": [_document_data()]},
+    )
+    paperless.reply("/api/documents/1/", _patch_response(), method="PATCH")
+
+    documents = await client.documents.to_list()
+    assert paperless.requests[2].query["id__in"] == "1"
+    documents[1].title = "Bill"
+    await documents[1].save()
+
+    assert paperless.requests[3].method == "PATCH"
+
+
 async def test_copy_can_be_saved(
     client: PaperlessClient, paperless: MockPaperless
 ) -> None:
@@ -329,6 +436,35 @@ async def test_copy_can_be_saved(
     assert not document.is_changed
     assert document.tags == [1, 2, 3]
     assert paperless.requests[0].json() == {"tags": [1, 2, 3, 5]}
+
+
+def test_replace_copies_lists() -> None:
+    """dataclasses.replace() returns a document with its own lists."""
+    document = Document.from_dict(
+        _document_data(custom_fields=[{"field": 9, "value": [4, 5]}])
+    )
+
+    other = replace(document, title="Bill")
+    other.tags.append(99)
+    other.custom_fields[0].value.append(6)
+
+    assert document.tags == [1, 2, 3]
+    assert document.custom_fields == [CustomFieldInstance(field=9, value=[4, 5])]
+    assert not document.is_changed
+
+
+def test_change_inside_custom_field_value() -> None:
+    """Changes inside the value of a custom field, such as document links, count."""
+    document = Document.from_dict(
+        _document_data(custom_fields=[{"field": 9, "value": [4, 5]}])
+    )
+
+    document.custom_fields[0].value.append(6)
+
+    assert document.changes["custom_fields"] == FieldChange(
+        old=[CustomFieldInstance(field=9, value=[4, 5])],
+        new=[CustomFieldInstance(field=9, value=[4, 5, 6])],
+    )
 
 
 async def test_unbound_document(
@@ -412,12 +548,34 @@ def test_custom_field_invalid(field: Any) -> None:
     """Custom fields are given as the field or its ID."""
     document = Document.from_dict(_document_data())
 
-    with pytest.raises(TypeError, match="Expected a custom field or its ID"):
+    with pytest.raises(TypeError, match="Expected an ID"):
         document.custom_field_value(field)
-    with pytest.raises(TypeError, match="Expected a custom field or its ID"):
+    with pytest.raises(TypeError, match="Expected an ID"):
         document.set_custom_field(field, 1)
-    with pytest.raises(TypeError, match="Expected a custom field or its ID"):
+    with pytest.raises(TypeError, match="Expected an ID"):
         document.remove_custom_field(field)
+
+
+def test_custom_field_date_value() -> None:
+    """A date becomes an ISO date text."""
+    document = Document.from_dict(_document_data())
+
+    document.set_custom_field(DUE, date(2026, 12, 31))
+
+    assert document.custom_field_value(DUE) == "2026-12-31"
+
+
+@pytest.mark.parametrize(
+    "value", [datetime(2026, 12, 31, tzinfo=UTC), object(), {1, 2}, math.nan]
+)
+def test_custom_field_value_not_json(value: Any) -> None:
+    """Values that are not JSON raise TypeError when they are set."""
+    document = Document.from_dict(_document_data())
+
+    with pytest.raises(TypeError, match="Expected a JSON value or a date"):
+        document.set_custom_field(DUE, value)
+
+    assert not document.is_changed
 
 
 @dataclass(kw_only=True)

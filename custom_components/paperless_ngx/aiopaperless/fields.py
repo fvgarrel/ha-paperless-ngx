@@ -10,9 +10,9 @@ parameters the server expects.
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from typing import Final, Literal, Never, NoReturn, Protocol, override
+from typing import Final, Literal, Never, NoReturn, override
 
-from .models import Correspondent, CustomField, DocumentType, Tag
+from .models import Correspondent, CustomField, DocumentType, HasId, Tag, id_of
 
 # How a filter combines with another filter of the same query parameter:
 # - "single": the values must be equal.
@@ -22,14 +22,6 @@ from .models import Correspondent, CustomField, DocumentType, Tag
 #   two of them, so they must be equal.
 # - "lower" and "upper": bounds of a range; the stricter bound is kept.
 type _Merge = Literal["single", "all", "any", "once", "lower", "upper"]
-
-
-class _HasId(Protocol):
-    """An object with an ID, such as a tag or a correspondent."""
-
-    @property
-    def id(self) -> int:
-        """Return the ID of the object."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,15 +136,6 @@ class Ordering:
         return f"-{self.key}" if self.descending else self.key
 
 
-def id_of(item: int | _HasId) -> int:
-    """Return an ID, or the ID of an object such as a tag."""
-    item_id = item if isinstance(item, int) else getattr(item, "id", None)
-    if isinstance(item_id, bool) or not isinstance(item_id, int):
-        msg = f"Expected an ID or an object with an ID, got {item!r}"
-        raise TypeError(msg)
-    return item_id
-
-
 def _int_value(value: object) -> int:
     """Return a whole number, and reject everything else."""
     if isinstance(value, bool) or not isinstance(value, int):
@@ -176,7 +159,7 @@ def _text_value(text: object) -> str:
     return text
 
 
-def _ids_of(items: Iterable[int | _HasId]) -> tuple[int, ...]:
+def _ids_of(items: Iterable[int | HasId]) -> tuple[int, ...]:
     """Return the sorted IDs of IDs or objects, without duplicates."""
     return tuple(sorted({id_of(item) for item in items}))
 
@@ -209,7 +192,7 @@ class Field:
         return Condition(Filter(f"{self._name}__{lookup}", value, merge, bound))
 
     def _ids_condition(
-        self, lookup: str, items: Iterable[int | _HasId], merge: _Merge
+        self, lookup: str, items: Iterable[int | HasId], merge: _Merge
     ) -> Condition:
         """Return a condition on a comma-separated list of IDs."""
         return Condition(Filter(f"{self._name}__{lookup}", _ids_of(items), merge))
@@ -240,7 +223,7 @@ class IdField(Field):
     __slots__ = ()
 
     @override
-    def __eq__(self, other: int | _HasId) -> Condition:  # type: ignore[override]
+    def __eq__(self, other: int | HasId) -> Condition:  # type: ignore[override]
         """Match the object with the ID."""
         return self._condition("", str(id_of(other)))
 
@@ -251,7 +234,7 @@ class IdField(Field):
 
     __hash__ = Field.__hash__
 
-    def is_in(self, *ids: int | _HasId) -> Condition:
+    def is_in(self, *ids: int | HasId) -> Condition:
         """Match the objects with one of the IDs, none if there are none."""
         return self._ids_condition("in", ids, "any")
 
@@ -452,7 +435,7 @@ class BoolField(Condition):
         return f"{type(self).__name__}({self._name!r})"
 
 
-class RelationField[RefT: _HasId](Field):
+class RelationField[RefT: HasId](Field):
     """A reference to another object, such as the correspondent of a document.
 
     Every method takes IDs or the objects themselves.
@@ -489,7 +472,7 @@ class RelationField[RefT: _HasId](Field):
         return self._condition("isnull", "false")
 
 
-class NamedRelationField[RefT: _HasId](RelationField[RefT]):
+class NamedRelationField[RefT: HasId](RelationField[RefT]):
     """A reference to a named object, such as a correspondent."""
 
     __slots__ = ("_object_name",)
@@ -511,7 +494,7 @@ class OwnerField(RelationField[Never], SortableField):
     __slots__ = ()
 
 
-class _ObjectListField[RefT: _HasId](Field):
+class _ObjectListField[RefT: HasId](Field):
     """A list of references, such as the tags of a document."""
 
     __slots__ = ("_has_any",)

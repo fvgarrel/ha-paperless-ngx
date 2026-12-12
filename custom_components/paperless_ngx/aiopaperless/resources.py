@@ -2,7 +2,6 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Callable
-import dataclasses
 from typing import Any, ClassVar, Final, override
 
 from ._transport import Transport
@@ -15,13 +14,14 @@ from .models import (
     DocumentType,
     PaperlessEntity,
     Tag,
+    field_names,
     parse_model,
 )
 from .query import DocumentQuery, Endpoint, OrderKey, Query
 
 # The document endpoints can leave out fields. Requesting only the fields of
 # the model keeps the large content field out of the response.
-DOCUMENT_FIELDS: Final = ",".join(field.name for field in dataclasses.fields(Document))
+DOCUMENT_FIELDS: Final = field_names(Document)
 
 
 class Resource:
