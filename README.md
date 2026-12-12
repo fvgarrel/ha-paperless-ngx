@@ -42,11 +42,14 @@ uv pip install -p .venv -r requirements_test.txt
 .venv/bin/pytest --cov --cov-append   # fails below 95 % coverage
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/mypy custom_components
+.venv/bin/pylint custom_components tests
+PYTHONPATH=custom_components/paperless_ngx:lib/aiopaperless/tests .venv/bin/pylint lib/aiopaperless/tests
 ```
 
 ## Continuous integration
 
 - **Validate**: hassfest and the Marketplace repository validation, on every PR, on `main` and nightly.
-- **CI**: Ruff, mypy (strict, as in Core) and pytest with a coverage minimum of 95 %.
+- **CI**: Ruff, mypy (strict) and pylint with the configuration of Home Assistant Core, and pytest with a
+  coverage minimum of 95 %.
 - **Release**: publishing a GitHub release with a tag like `v0.2.0` writes that version into
   `manifest.json` and attaches `paperless_ngx.zip`, which the Marketplace installs.
