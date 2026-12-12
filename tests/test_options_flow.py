@@ -50,7 +50,7 @@ async def test_select_due_date_field_id(
         ],
         "none",
     )
-    mock_paperless.custom_fields.list.assert_called_once_with()
+    mock_paperless.custom_fields.to_list.assert_called_once_with()
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {CONF_DUE_DATE_FIELD_ID: "1"}
@@ -136,7 +136,7 @@ async def test_fields_unavailable(
 ) -> None:
     """The flow aborts if the custom fields cannot be listed."""
     await setup_integration(hass, mock_config_entry)
-    mock_paperless.custom_fields.list.side_effect = side_effect
+    mock_paperless.custom_fields.to_list.side_effect = side_effect
 
     result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
 
@@ -158,4 +158,4 @@ async def test_entry_not_loaded(
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "entry_not_loaded"
-    mock_paperless.custom_fields.list.assert_not_called()
+    mock_paperless.custom_fields.to_list.assert_not_called()

@@ -20,6 +20,84 @@ async def main() -> None:
         print(statistics.documents_total, client.server_version)
 ```
 
+## Queries
+
+Collections such as `client.documents` work like a query of all their objects. `where()` takes a lambda that
+gets the typed fields of the model and returns a condition; `order_by()` and `limit()` work the same way.
+Queries are lazy and immutable: nothing is requested until a query is awaited or iterated, and every method
+returns a new query.
+
+```python
+from datetime import date
+
+inbox = await client.tags.where(lambda t: t.name.equals("Inbox")).first()
+
+query = (
+    client.documents.where(lambda d: d.correspondent == 5)
+    .where(lambda d: d.tags.contains(inbox) & (d.created >= date(2026, 1, 1)))
+    .order_by(lambda d: d.created.desc())
+)
+
+print(await query.count())
+async for document in query:
+    print(document.title)
+```
+
+| Call | Requests |
+| --- | --- |
+| `count()`, `exists()` | One page with one object, `count` of the response |
+| `first()`, `limit(n).to_list()` | One page with that many objects; above 100 like `to_list()`, but only as many IDs as needed |
+| `to_list()`, `async for` | The first page; if there are more matches, the IDs of all matches (`fields=id`, 10,000 per page), then the other objects by ID (`id__in`, 100 per request), in the order of the IDs |
+
+Fetching the IDs after the first page makes the iteration stable: Paperless-ngx pages by number, so documents
+that stop matching during an `async for` loop (for example because the loop removes their inbox tag) would
+otherwise move the next ones to an earlier page, which would be skipped. Every object is yielded once, and
+objects deleted meanwhile are left out. Endpoints without the `fields` parameter (tags, correspondents, document
+types, custom fields) are fetched page by page.
+
+Several `where()` calls, and conditions joined with `&`, must all be met. Paperless-ngx has no OR between
+filters, so there is no `|`. Conditions on the same filter are merged where possible
+(`d.tags.contains(1)` and `d.tags.contains(2)` send `tags__id__all=1,2`), contradicting ones raise
+`ValueError` in `where()`. A condition such as `d.id.is_in()` without IDs matches nothing and sends no request.
+Wherever an ID is expected, the object works too, for example a `Tag`.
+
+### Document fields
+
+| Condition | Paperless-ngx filter |
+| --- | --- |
+| `d.id == 4`, `d.id.is_in(1, 2)` | `id`, `id__in` |
+| `d.title.contains("x")`, `startswith`, `endswith`, `equals` (all case-insensitive) | `title__icontains`, `__istartswith`, `__iendswith`, `__iexact` |
+| `d.content.contains("x")` (same methods) | `content__icontains` |
+| `d.original_file_name.contains("x")` (same methods) | `original_filename__icontains` |
+| `d.mime_type.contains("pdf")` | `mime_type` |
+| `d.correspondent == 5`, `!= 5`, `.is_in(...)`, `.not_in(...)`, `.is_null()`, `.is_not_null()` | `correspondent__id`, `__id__none`, `__id__in`, `__id__none`, `correspondent__isnull` |
+| `d.correspondent.name.contains("x")` (same methods as `title`) | `correspondent__name__icontains` |
+| `d.document_type`, `d.storage_path` (like `correspondent`), `d.owner` (like `correspondent`, without `name`) | `document_type__id` and so on |
+| `d.tags.contains(...)`, `.contains_any(...)`, `.contains_none(...)`, `.is_empty()`, `.is_not_empty()` | `tags__id__all`, `__id__in`, `__id__none`, `is_tagged` |
+| `d.tags.name.contains("x")` (same methods as `title`) | `tags__name__icontains` |
+| `d.custom_fields.contains(...)` and the other methods of `tags` | `custom_fields__id__all` and so on, `has_custom_fields` |
+| `d.is_in_inbox`, `~d.is_in_inbox` | `is_in_inbox=true`, `false` |
+| `d.created > date(...)`, `>=`, `<`, `<=`, `==` | `created__gt` and so on; `==` sends `gte` and `lte` |
+| `d.added >= datetime(...)` or a `date`, `>`, `<`, `<=`; the same for `d.modified` | `added__gte`; with a date `added__date__gte` |
+| `d.archive_serial_number == 42`, `>`, `>=`, `<`, `<=`, `.is_null()`, `.is_not_null()` | `archive_serial_number`, `__gt` and so on, `__isnull` |
+
+`order_by()` takes a sortable field (ascending), `asc()` or `desc()`, or a tuple of them:
+`order_by(lambda d: (d.added.desc(), d.id))`. Documents sort by `id`, `title`, `correspondent.name`,
+`document_type.name`, `storage_path.name`, `owner`, `created`, `added`, `modified` and
+`archive_serial_number`.
+
+Document queries also have the full-text search of Paperless-ngx: `search(text)` (`text`),
+`search_title(text)` (`title_search`) and `more_like(document)` (`more_like_id`). The server allows only one
+of them per query.
+
+### Fields of named objects
+
+Tags, correspondents, document types and custom fields have `id` (`==`, `is_in()`) and `name` (text methods,
+sortable). Tags also have `is_root` for tags without a parent.
+
+The field classes are exported (`DocumentFields`, `TagFields`, `NamedObjectFields`), so conditions can also be
+built outside a lambda: `DocumentFields.created >= date(2026, 1, 1)`.
+
 ## Supported API
 
 | Method | Endpoint |
@@ -29,11 +107,11 @@ async def main() -> None:
 | `system_status()` | `GET /api/status/` (needs the system status permission) |
 | `remote_version()` | `GET /api/remote_version/` |
 | `ui_settings()` | `GET /api/ui_settings/`, the only endpoint with the username (needs the permission to view UI settings) |
-| `documents.next_asn()` | `GET /api/documents/next_asn/` |
-| `documents.list(is_in_inbox=, ordering=)` | `GET /api/documents/`, all pages, only the fields of `Document` (no content) |
+| `documents.where()`, `order_by()`, `limit()`, `search()`, `search_title()`, `more_like()`, `count()`, `exists()`, `first()`, `to_list()`, `async for` | `GET /api/documents/`, only the fields of `Document` (no content) |
 | `documents.get(document_id)` | `GET /api/documents/<id>/` |
 | `documents.update(document_id, title=, tags=, custom_fields=, remove_inbox_tags=)` | `PATCH /api/documents/<id>/`, sends only the given fields; `custom_fields` replaces all custom fields of the document |
-| `tags.list(ids)`, `correspondents.list(ids)`, `document_types.list(ids)`, `custom_fields.list(ids)` | `GET /api/tags/`, `/api/correspondents/`, `/api/document_types/`, `/api/custom_fields/`, all pages, only the given IDs (`id__in`) if `ids` is given (custom fields need the permission to view them) |
+| `documents.next_asn()` | `GET /api/documents/next_asn/` |
+| `tags`, `correspondents`, `document_types`, `custom_fields`: `where()`, `order_by()`, `limit()`, `count()`, `exists()`, `first()`, `to_list()`, `async for` | `GET /api/tags/`, `/api/correspondents/`, `/api/document_types/`, `/api/custom_fields/` (custom fields need the permission to view them) |
 
 Every request sends `Accept: application/json; version=10`, so Paperless-ngx 3.0 or newer is required.
 `initialize()` raises `PaperlessUnsupportedVersionError` for older servers.
@@ -44,9 +122,11 @@ Every request sends `Accept: application/json; version=10`, so Paperless-ngx 3.0
 
 - Endpoints that return a single object are methods of `PaperlessClient`, such as `statistics()`.
 - Endpoints of a collection are grouped in a resource, such as `client.documents`. A new collection
-  (tags, correspondents, ...) gets its own `Resource` subclass in `resources.py`.
-- List endpoints return all pages. Pages are requested by number until `next` is `null`; the absolute
-  `next` URL is not followed, because behind a reverse proxy it can point to the wrong host or scheme.
+  (tags, correspondents, ...) gets its own `QueryResource` subclass in `resources.py` and a class with its
+  fields in `fields.py`. Every field offers only the filters and the sorting the server supports for it,
+  taken from the filter sets and `ordering_fields` of the Paperless-ngx server.
+- Queries live in `query.py`. Pages are requested by number until `next` is `null`; the absolute `next` URL is
+  not followed, because behind a reverse proxy it can point to the wrong host or scheme.
 - The document endpoints send `fields` so the server leaves out the large `content`. Written fields are
   added to `fields`, because the server ignores written fields that are not listed there.
 - All requests go through one internal transport (`_transport.py`). It handles the session, the token,
@@ -71,4 +151,11 @@ The tests run against a local aiohttp server and do not use the Home Assistant t
 
 ```shell
 pytest -c lib/aiopaperless/pyproject.toml lib/aiopaperless/tests
+```
+
+`type_checks/` holds code that mypy checks but that never runs. It makes sure the lambdas of queries get typed
+fields, and that conditions Paperless-ngx cannot run (such as `|` or `d.title == "x"`) fail to type check:
+
+```shell
+MYPYPATH=custom_components/paperless_ngx mypy lib/aiopaperless/type_checks
 ```

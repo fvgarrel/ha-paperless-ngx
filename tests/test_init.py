@@ -8,6 +8,7 @@ from pytest_homeassistant.common import MockConfigEntry, patch
 from custom_components.paperless_ngx.aiopaperless import (
     CustomField,
     CustomFieldDataType,
+    NamedObjectFields,
     PaperlessConnectionError,
     PaperlessForbiddenError,
     PaperlessInactiveUserError,
@@ -22,6 +23,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
 from . import setup_integration
+from .conftest import query_params
 
 
 async def test_load_unload_config_entry(
@@ -139,7 +141,10 @@ async def test_due_date_field_id(
     await setup_integration(hass, mock_config_entry)
 
     assert mock_config_entry.runtime_data.due_date_field_id == 1
-    mock_paperless.custom_fields.list.assert_called_once_with([1])
+    mock_paperless.custom_fields.to_list.assert_called_once_with()
+    assert query_params(mock_paperless.custom_fields, NamedObjectFields()) == {
+        "id": "1"
+    }
     assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is None
 
 
@@ -160,7 +165,7 @@ async def test_due_date_field_missing(
     fields: list[CustomField],
 ) -> None:
     """A missing field raises a repair issue that goes away with a new field."""
-    mock_paperless.custom_fields.list.return_value = fields
+    mock_paperless.custom_fields.to_list.return_value = fields
 
     await setup_integration(hass, mock_config_entry)
 
@@ -173,7 +178,7 @@ async def test_due_date_field_missing(
     assert not issue.is_fixable
 
     # Another field is selected in the options, which reloads the entry.
-    mock_paperless.custom_fields.list.return_value = [
+    mock_paperless.custom_fields.to_list.return_value = [
         CustomField(id=3, name="Paid on", data_type=CustomFieldDataType.DATE)
     ]
     hass.config_entries.async_update_entry(
@@ -194,7 +199,7 @@ async def test_due_date_field_id_issue_removed_without_field(
     issue_registry: ir.IssueRegistry,
 ) -> None:
     """Selecting no field removes the issue about a missing field."""
-    mock_paperless.custom_fields.list.return_value = []
+    mock_paperless.custom_fields.to_list.return_value = []
     await setup_integration(hass, mock_config_entry)
     assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is not None
 
@@ -213,7 +218,7 @@ async def test_due_date_field_id_not_checked(
     issue_registry: ir.IssueRegistry,
 ) -> None:
     """A field that cannot be checked is kept, as documents carry its values."""
-    mock_paperless.custom_fields.list.side_effect = PaperlessForbiddenError
+    mock_paperless.custom_fields.to_list.side_effect = PaperlessForbiddenError
 
     await setup_integration(hass, mock_config_entry)
 
@@ -229,7 +234,7 @@ async def test_remove_entry_removes_issue(
     issue_registry: ir.IssueRegistry,
 ) -> None:
     """Removing the entry removes its repair issue."""
-    mock_paperless.custom_fields.list.return_value = []
+    mock_paperless.custom_fields.to_list.return_value = []
     await setup_integration(hass, mock_config_entry)
     assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is not None
 

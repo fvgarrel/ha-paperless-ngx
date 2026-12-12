@@ -235,6 +235,8 @@ mark-parentheses = false
 [tool.ruff.lint.per-file-ignores]
 # The client library tests run with lib/aiopaperless as rootdir, outside a package.
 "lib/aiopaperless/tests/*" = ["INP001"]
+# Checked by mypy only, never imported.
+"lib/aiopaperless/type_checks/*" = ["INP001"]
 
 [tool.ruff.lint.isort]
 force-sort-within-sections = true

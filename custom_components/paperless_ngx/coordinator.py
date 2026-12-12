@@ -14,14 +14,15 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .aiopaperless import (
     Document,
+    NamedObjectFields,
     NamedObjectsResource,
     PaperlessAuthenticationError,
     PaperlessClient,
     PaperlessConnectionError,
+    PaperlessEntity,
     PaperlessError,
     PaperlessForbiddenError,
     PaperlessInactiveUserError,
-    PaperlessModel,
     Statistics,
     SystemStatus,
 )
@@ -211,8 +212,10 @@ class PaperlessInboxCoordinator(PaperlessCoordinator[InboxData]):
     @override
     async def _async_update_data_internal(self) -> InboxData:
         """Fetch the documents in the inbox and the names of their objects."""
-        documents = await self.api.documents.list(
-            is_in_inbox=True, ordering=("-added", "-id")
+        documents = (
+            await self.api.documents.where(lambda d: d.is_in_inbox)
+            .order_by(lambda d: (d.added.desc(), d.id.desc()))
+            .to_list()
         )
         correspondents, document_types = await asyncio.gather(
             _visible_objects(
@@ -229,8 +232,9 @@ class PaperlessInboxCoordinator(PaperlessCoordinator[InboxData]):
         )
 
 
-async def _visible_objects[ModelT: PaperlessModel](
-    resource: NamedObjectsResource[ModelT], ids: Iterable[int | None]
+async def _visible_objects[ModelT: PaperlessEntity](
+    resource: NamedObjectsResource[ModelT, NamedObjectFields],
+    ids: Iterable[int | None],
 ) -> list[ModelT]:
     """Return the objects with the given IDs that the user may see.
 
@@ -238,6 +242,7 @@ async def _visible_objects[ModelT: PaperlessModel](
     or document types; the names are left out then.
     """
     try:
-        return await resource.list(item for item in ids if item is not None)
+        wanted = [item for item in ids if item is not None]
+        return await resource.where(lambda o: o.id.is_in(*wanted)).to_list()
     except PaperlessForbiddenError:
         return []

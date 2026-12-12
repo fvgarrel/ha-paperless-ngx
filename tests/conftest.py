@@ -10,6 +10,7 @@ from pytest_homeassistant.common import MockConfigEntry, load_json_object_fixtur
 from yarl import URL
 
 from custom_components.paperless_ngx.aiopaperless import (
+    Condition,
     Correspondent,
     CorrespondentsResource,
     CustomField,
@@ -25,6 +26,7 @@ from custom_components.paperless_ngx.aiopaperless import (
     SystemStatus,
     UiSettings,
 )
+from custom_components.paperless_ngx.aiopaperless.fields import compile_conditions
 from custom_components.paperless_ngx.const import DOMAIN
 from homeassistant.core import HomeAssistant
 
@@ -106,24 +108,22 @@ def mock_paperless(
         paperless.server_version = "2.3.0"
         paperless.profile = Profile.from_dict(mock_profile_data)
         paperless.initialize.return_value = None
-        paperless.documents = create_autospec(DocumentsResource, instance=True)
+        paperless.documents = _resource(DocumentsResource)
         paperless.documents.next_asn.return_value = 100
-        paperless.documents.list.return_value = [
+        paperless.documents.to_list.return_value = [
             Document.from_dict(item) for item in mock_inbox_data["documents"]
         ]
         paperless.documents.update.side_effect = _update_document(mock_inbox_data)
-        paperless.correspondents = create_autospec(
-            CorrespondentsResource, instance=True
-        )
-        paperless.correspondents.list.return_value = [
+        paperless.correspondents = _resource(CorrespondentsResource)
+        paperless.correspondents.to_list.return_value = [
             Correspondent.from_dict(item) for item in mock_inbox_data["correspondents"]
         ]
-        paperless.document_types = create_autospec(DocumentTypesResource, instance=True)
-        paperless.document_types.list.return_value = [
+        paperless.document_types = _resource(DocumentTypesResource)
+        paperless.document_types.to_list.return_value = [
             DocumentType.from_dict(item) for item in mock_inbox_data["document_types"]
         ]
-        paperless.custom_fields = create_autospec(CustomFieldsResource, instance=True)
-        paperless.custom_fields.list.return_value = [
+        paperless.custom_fields = _resource(CustomFieldsResource)
+        paperless.custom_fields.to_list.return_value = [
             CustomField.from_dict(item) for item in mock_inbox_data["custom_fields"]
         ]
         paperless.statistics.return_value = Statistics.from_dict(mock_statistic_data)
@@ -134,6 +134,37 @@ def mock_paperless(
         paperless.ui_settings.return_value = UiSettings.from_dict(mock_ui_settings_data)
 
         yield paperless
+
+
+def _resource(resource_class: type) -> MagicMock:
+    """Return a mocked resource whose queries return the resource itself.
+
+    where(), order_by() and limit() return the mock, so tests set the result
+    of a query with to_list(), and query_params() returns its parameters.
+    """
+    resource = create_autospec(resource_class, instance=True)
+    resource.where.return_value = resource
+    resource.order_by.return_value = resource
+    resource.limit.return_value = resource
+    return resource
+
+
+def query_params(resource: MagicMock, fields: object) -> dict[str, Any] | None:
+    """Return the parameters of the last query of a mocked resource.
+
+    The lambdas of the last where() and order_by() calls get the fields of
+    the model. Returns None if the condition matches no object.
+    """
+    conditions: list[Condition] = [
+        call.args[0](fields) for call in resource.where.call_args_list[-1:]
+    ]
+    params: dict[str, Any] | None = compile_conditions(conditions)
+    if params is not None and resource.order_by.call_args is not None:
+        keys = resource.order_by.call_args.args[0](fields)
+        params["ordering"] = [
+            str(key) for key in (keys if isinstance(keys, tuple) else (keys,))
+        ]
+    return params
 
 
 def _update_document(

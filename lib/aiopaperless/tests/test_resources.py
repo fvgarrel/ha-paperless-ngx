@@ -1,19 +1,16 @@
 """Tests for the collection endpoints of the Paperless-ngx client."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import timedelta, timezone
 
 from aiopaperless import (
     Correspondent,
     CustomField,
     CustomFieldDataType,
     CustomFieldInstance,
-    Document,
     DocumentType,
-    NamedObjectsResource,
     PaperlessClient,
     PaperlessForbiddenError,
     PaperlessNotFoundError,
-    PaperlessResponseError,
     PaperlessValidationError,
     Tag,
 )
@@ -35,113 +32,6 @@ def _page(results: list[object], *, next_page: str | None = None) -> dict[str, o
         "previous": None,
         "results": results,
     }
-
-
-async def test_documents_list(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """All pages are requested by number and parsed into documents."""
-    paperless.reply(
-        "/api/documents/", load_fixture("paperless_3_6_documents_page_1.json")
-    )
-    paperless.then(
-        "/api/documents/", load_fixture("paperless_3_6_documents_page_2.json")
-    )
-
-    documents = await client.documents.list(is_in_inbox=True, ordering="-added")
-
-    assert [document.id for document in documents] == [3, 2, 1]
-    assert documents[2] == Document(
-        id=1,
-        title="Electricity bill December",
-        tags=[1, 2, 3],
-        correspondent=1,
-        document_type=1,
-        created=date(2026, 12, 1),
-        added=datetime(2026, 12, 12, 17, 7, 13, 504692, tzinfo=CET),
-        archive_serial_number=42,
-        original_file_name="strom.txt",
-        custom_fields=[],
-        user_can_change=True,
-    )
-    # A field can be on a document without a value.
-    assert documents[1].custom_fields == [
-        CustomFieldInstance(field=2, value="EUR89.90"),
-        CustomFieldInstance(field=1, value=None),
-    ]
-    assert [request.query for request in paperless.requests] == [
-        {
-            "fields": DOCUMENT_FIELDS,
-            "is_in_inbox": "true",
-            "ordering": "-added",
-            "page": str(page),
-            "page_size": "100",
-        }
-        for page in (1, 2)
-    ]
-
-
-async def test_documents_list_without_filters(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """Filters that are not given are not sent."""
-    paperless.reply("/api/documents/", _page([]))
-
-    assert await client.documents.list() == []
-
-    [request] = paperless.requests
-    assert request.query == {"fields": DOCUMENT_FIELDS, "page": "1", "page_size": "100"}
-
-
-async def test_documents_list_without_duplicates(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """A document that moved to the next page while paging is listed once."""
-    page_1 = load_fixture("paperless_3_6_documents_page_1.json")
-    page_2 = load_fixture("paperless_3_6_documents_page_2.json")
-    page_2["results"].insert(0, page_1["results"][1])
-    paperless.reply("/api/documents/", page_1)
-    paperless.then("/api/documents/", page_2)
-
-    documents = await client.documents.list(ordering=("-added", "-id"))
-
-    assert [document.id for document in documents] == [3, 2, 1]
-    assert paperless.requests[0].query["ordering"] == "-added,-id"
-
-
-async def test_documents_list_stops_at_empty_page(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """An empty page ends the listing even if the server reports a next page."""
-    paperless.reply("/api/documents/", _page([], next_page="https://x/?page=2"))
-
-    assert await client.documents.list() == []
-    assert len(paperless.requests) == 1
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [[], {"count": 0}, {"results": None}],
-    ids=["list", "missing_results", "null_results"],
-)
-async def test_documents_list_invalid_page(
-    client: PaperlessClient, paperless: MockPaperless, payload: object
-) -> None:
-    """A response that is not a page of results is an unexpected response."""
-    paperless.reply("/api/documents/", payload)
-
-    with pytest.raises(PaperlessResponseError, match="page of results"):
-        await client.documents.list()
-
-
-async def test_documents_list_invalid_document(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """A document that does not parse is an unexpected response."""
-    paperless.reply("/api/documents/", _page([{"id": 1, "title": "No tags"}]))
-
-    with pytest.raises(PaperlessResponseError, match="Document"):
-        await client.documents.list()
 
 
 async def test_documents_get(client: PaperlessClient, paperless: MockPaperless) -> None:
@@ -300,18 +190,14 @@ async def test_documents_update_forbidden(
 
 
 async def test_tags(client: PaperlessClient, paperless: MockPaperless) -> None:
-    """Tags are parsed with their inbox flag and requested by ID."""
+    """Tags are parsed with their inbox flag from a real response."""
     paperless.reply("/api/tags/", load_fixture("paperless_3_6_tags.json"))
 
-    tags = await client.tags.list([3, 1, 2, 1])
-
-    assert tags == [
+    assert await client.tags.to_list() == [
         Tag(id=1, name="Inbox", is_inbox_tag=True),
         Tag(id=2, name="Inbox Partner", is_inbox_tag=True),
         Tag(id=3, name="Invoice", is_inbox_tag=False),
     ]
-    [request] = paperless.requests
-    assert request.query == {"id__in": "1,2,3", "page": "1", "page_size": "100"}
 
 
 async def test_correspondents(
@@ -322,7 +208,7 @@ async def test_correspondents(
         "/api/correspondents/", load_fixture("paperless_3_6_correspondents.json")
     )
 
-    assert await client.correspondents.list([1]) == [
+    assert await client.correspondents.to_list() == [
         Correspondent(id=1, name="Stadtwerke")
     ]
 
@@ -335,7 +221,7 @@ async def test_document_types(
         "/api/document_types/", load_fixture("paperless_3_6_document_types.json")
     )
 
-    assert await client.document_types.list([1]) == [DocumentType(id=1, name="Bill")]
+    assert await client.document_types.to_list() == [DocumentType(id=1, name="Bill")]
 
 
 async def test_custom_fields(client: PaperlessClient, paperless: MockPaperless) -> None:
@@ -344,7 +230,7 @@ async def test_custom_fields(client: PaperlessClient, paperless: MockPaperless) 
         "/api/custom_fields/", load_fixture("paperless_3_6_custom_fields.json")
     )
 
-    assert await client.custom_fields.list() == [
+    assert await client.custom_fields.to_list() == [
         CustomField(id=2, name="Amount", data_type=CustomFieldDataType.MONETARY),
         CustomField(id=1, name="Due date", data_type=CustomFieldDataType.DATE),
         CustomField(id=3, name="Paid on", data_type=CustomFieldDataType.DATE),
@@ -360,7 +246,7 @@ async def test_custom_fields_unknown_data_type(
         _page([{"id": 4, "name": "Location", "data_type": "geo"}]),
     )
 
-    [field] = await client.custom_fields.list()
+    [field] = await client.custom_fields.to_list()
 
     assert field.data_type is CustomFieldDataType.UNKNOWN
 
@@ -376,22 +262,4 @@ async def test_custom_fields_forbidden(
     )
 
     with pytest.raises(PaperlessForbiddenError):
-        await client.custom_fields.list()
-
-
-@pytest.mark.parametrize(
-    "resource", ["tags", "correspondents", "document_types", "custom_fields"]
-)
-async def test_named_objects_without_ids(
-    client: PaperlessClient, paperless: MockPaperless, resource: str
-) -> None:
-    """Without IDs all objects are listed; with no IDs nothing is requested."""
-    objects: NamedObjectsResource[Tag] = getattr(client, resource)
-    paperless.reply(f"/api/{resource}/", _page([]))
-
-    assert await objects.list([]) == []
-    assert paperless.requests == []
-
-    assert await objects.list() == []
-    [request] = paperless.requests
-    assert request.query == {"page": "1", "page_size": "100"}
+        await client.custom_fields.to_list()

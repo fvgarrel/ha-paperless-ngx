@@ -53,7 +53,7 @@ async def test_config_entry_diagnostics_without_inbox(
     mock_config_entry: MockConfigEntry,
 ) -> None:
     """Test diagnostics when the user may not view documents."""
-    mock_paperless.documents.list.side_effect = PaperlessForbiddenError
+    mock_paperless.documents.to_list.side_effect = PaperlessForbiddenError
     await setup_integration(hass, mock_config_entry)
 
     diagnostics = await get_diagnostics_for_config_entry(
