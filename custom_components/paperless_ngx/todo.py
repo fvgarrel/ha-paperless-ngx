@@ -198,8 +198,7 @@ class PaperlessInboxTodoListEntity(
         url = (
             self.coordinator.api.server_url / "documents" / str(document.id) / "details"
         )
-        link = f"[{_escape(self._link_text)}]({url})"
-        lines.append(link if document.user_can_change is not False else f"🔒 {link}")
+        lines.append(f"[{_escape(self._link_text)}]({url})")
         # Two spaces before a line break keep the lines apart in Markdown.
         return "  \n".join(lines)
 
