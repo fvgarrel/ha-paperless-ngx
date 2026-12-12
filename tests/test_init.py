@@ -3,7 +3,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, patch
 
 from custom_components.paperless_ngx.aiopaperless import (
     PaperlessConnectionError,
@@ -104,3 +104,17 @@ async def test_setup_config_error_handling(
 
     assert mock_config_entry.state is expected_state
     assert mock_config_entry.error_reason_translation_key == expected_error_key
+
+
+async def test_setup_invalid_url(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    """Test setup fails permanently for a URL the client rejects."""
+    with patch(
+        "custom_components.paperless_ngx.PaperlessClient",
+        side_effect=ValueError("Not an absolute http or https URL"),
+    ):
+        await setup_integration(hass, mock_config_entry)
+
+    assert mock_config_entry.state is ConfigEntryState.SETUP_ERROR
+    assert mock_config_entry.error_reason_translation_key == "cannot_connect"

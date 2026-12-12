@@ -39,8 +39,18 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _api_url(url: str | URL) -> URL:
-    """Return the API base URL for a server URL, with or without /api."""
-    base = URL(url)
+    """Return the API base URL for a server URL, with or without /api.
+
+    Raises ValueError if the URL is not an absolute http or https URL.
+    """
+    try:
+        base = URL(url)
+    except ValueError as err:
+        msg = f"Invalid URL {str(url)!r}: {err}"
+        raise ValueError(msg) from err
+    if base.scheme not in ("http", "https") or not base.host:
+        msg = f"Not an absolute http or https URL: {str(url)!r}"
+        raise ValueError(msg)
     path = base.path.rstrip("/")
     if path.endswith("/api"):
         path = path.removesuffix("/api")
@@ -53,6 +63,9 @@ class PaperlessClient:
     Pass the aiohttp session of the application. Without one, the client
     creates its own session and closes it in close() or at the end of an
     ``async with`` block.
+
+    The client negotiates the API version with the server in initialize().
+    Endpoint methods call initialize() themselves if it has not run yet.
     """
 
     def __init__(
@@ -89,7 +102,7 @@ class PaperlessClient:
 
     @property
     def api_version(self) -> int | None:
-        """Return the API version of the server, known after initialize()."""
+        """Return the API version used for requests, known after initialize()."""
         return self._api_version
 
     @property
@@ -98,8 +111,13 @@ class PaperlessClient:
         return self._server_version
 
     async def initialize(self) -> None:
-        """Check connection, credentials and the API version of the server."""
-        _, headers = await self._request("GET", "")
+        """Check connection and credentials, and negotiate the API version.
+
+        The request goes out without an API version, so every server accepts
+        it. The server answers with the newest API version it supports; the
+        client then uses the newest version both sides support.
+        """
+        _, headers = await self._request("GET", "", api_version=None)
         raw_version = headers.get(HEADER_API_VERSION)
         if raw_version is None:
             msg = (
@@ -118,8 +136,13 @@ class PaperlessClient:
                 f"at least {MIN_API_VERSION} is required"
             )
             raise PaperlessUnsupportedVersionError(msg)
-        self._api_version = api_version
+        self._api_version = min(api_version, API_VERSION)
         self._server_version = headers.get(HEADER_SERVER_VERSION)
+        _LOGGER.debug(
+            "Server supports API version %s, using %s",
+            api_version,
+            self._api_version,
+        )
 
     async def statistics(self) -> Statistics:
         """Return document statistics visible to the user."""
@@ -135,7 +158,7 @@ class PaperlessClient:
 
     async def next_asn(self) -> int:
         """Return the next free archive serial number."""
-        data, _ = await self._request("GET", "documents/next_asn/")
+        data = await self._get("documents/next_asn/")
         if isinstance(data, bool) or not isinstance(data, int):
             msg = f"Expected an integer for the next ASN, got {data!r}"
             raise PaperlessResponseError(msg)
@@ -161,9 +184,16 @@ class PaperlessClient:
         """Close the session when leaving the async context."""
         await self.close()
 
+    async def _get(self, path: str) -> Any:
+        """Request an endpoint with the negotiated API version."""
+        if self._api_version is None:
+            await self.initialize()
+        data, _ = await self._request("GET", path, api_version=self._api_version)
+        return data
+
     async def _get_object(self, path: str) -> dict[str, Any]:
-        """Request a path that answers with a JSON object."""
-        data, _ = await self._request("GET", path)
+        """Request an endpoint that answers with a JSON object."""
+        data = await self._get(path)
         if not isinstance(data, dict):
             msg = f"Expected a JSON object from {path}, got {type(data).__name__}"
             raise PaperlessResponseError(msg)
@@ -180,24 +210,29 @@ class PaperlessClient:
             msg = f"Unexpected response for {model.__name__}: {err}"
             raise PaperlessResponseError(msg) from err
 
-    async def _request(self, method: str, path: str) -> tuple[Any, Mapping[str, str]]:
-        """Send a request and return the decoded JSON body and the headers."""
+    async def _request(
+        self, method: str, path: str, *, api_version: int | None
+    ) -> tuple[Any, Mapping[str, str]]:
+        """Send a request and return the decoded JSON body and the headers.
+
+        Without an API version, the server answers with its default version.
+        """
         if self._session is None:
             self._session = aiohttp.ClientSession()
             self._close_session = True
 
         url = self._base_url.join(URL(path))
-        headers = {
-            "Accept": f"application/json; version={API_VERSION}",
-            "Authorization": f"Token {self._token}",
-        }
+        accept = "application/json"
+        if api_version is not None:
+            accept = f"{accept}; version={api_version}"
+        headers = {"Accept": accept, "Authorization": f"Token {self._token}"}
         _LOGGER.debug("%s %s", method, url)
         try:
             async with asyncio.timeout(self._timeout):
                 async with self._session.request(
                     method, url, headers=headers, allow_redirects=False
                 ) as response:
-                    body = await response.text()
+                    body = await response.read()
         except TimeoutError as err:
             msg = f"Timeout after {self._timeout} s while requesting {url}"
             raise PaperlessTimeoutError(msg) from err
@@ -206,7 +241,7 @@ class PaperlessClient:
             raise PaperlessConnectionError(msg) from err
 
         if response.status >= 400:
-            raise self._error_for(response.status, body, url)
+            raise self._error_for(response.status, body, url, api_version)
         if response.status >= 300:
             msg = (
                 f"Unexpected redirect ({response.status}) from {url}; "
@@ -215,6 +250,7 @@ class PaperlessClient:
             raise PaperlessResponseError(msg, status=response.status)
 
         try:
+            # Also raises ValueError (UnicodeDecodeError) for invalid UTF-8.
             data = json.loads(body) if body else None
         except ValueError as err:
             msg = f"Response from {url} is not valid JSON"
@@ -222,7 +258,9 @@ class PaperlessClient:
         return data, response.headers
 
     @staticmethod
-    def _error_for(status: int, body: str, url: URL) -> Exception:
+    def _error_for(
+        status: int, body: bytes, url: URL, api_version: int | None
+    ) -> Exception:
         """Translate an HTTP error response into an exception."""
         detail = _detail(body)
         if detail == DETAIL_INVALID_TOKEN:
@@ -247,7 +285,7 @@ class PaperlessClient:
             )
         if status == 406:
             return PaperlessUnsupportedVersionError(
-                f"The server does not accept API version {API_VERSION}",
+                f"The server does not accept API version {api_version}",
                 status=status,
                 detail=detail,
             )
@@ -258,12 +296,12 @@ class PaperlessClient:
         )
 
 
-def _detail(body: str) -> str | None:
+def _detail(body: bytes) -> str | None:
     """Return the error detail of a response body, if there is one."""
     try:
         data = json.loads(body)
     except ValueError:
-        return body.strip() or None
+        return body.decode(errors="replace").strip() or None
     if isinstance(data, dict):
         detail = data.get("detail")
         if isinstance(detail, str):

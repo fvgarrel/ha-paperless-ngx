@@ -97,6 +97,34 @@ async def test_full_reconfigure_flow(
     assert mock_config_entry.data == USER_INPUT_TWO
 
 
+async def test_config_flow_invalid_url(hass: HomeAssistant) -> None:
+    """Test user step shows an error for a URL the client rejects."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_USER},
+    )
+
+    with patch(
+        "custom_components.paperless_ngx.config_flow.PaperlessClient",
+        side_effect=ValueError("Not an absolute http or https URL"),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={**USER_INPUT_ONE, CONF_URL: "paperless.example.com"},
+        )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    assert result["errors"] == {CONF_URL: "cannot_connect"}
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input=USER_INPUT_ONE,
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
 @pytest.mark.parametrize(
     ("side_effect", "expected_error"),
     [

@@ -43,7 +43,8 @@ class Statistics(DataClassDictMixin):
     inbox_tag: int | None = None
     inbox_tags: list[int] | None = None
     document_file_type_counts: list[DocumentFileTypeCount] = field(default_factory=list)
-    character_count: int = 0
+    # Paperless-ngx 2.x reports null when the user can see no documents.
+    character_count: int | None = None
     tag_count: int = 0
     correspondent_count: int = 0
     document_type_count: int = 0
@@ -103,7 +104,7 @@ class TasksStatus(DataClassDictMixin):
 class Status(DataClassDictMixin):
     """Response of /api/status/. Needs the system status permission."""
 
-    pngx_version: str
+    pngx_version: str | None = None
     server_os: str | None = None
     install_type: str | None = None
     storage: StorageStatus | None = None
@@ -118,5 +119,5 @@ class RemoteVersion(DataClassDictMixin):
     The server reports "0.0.0" when it could not check for a new release.
     """
 
-    version: str
+    version: str | None = None
     update_available: bool = False

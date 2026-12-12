@@ -7,6 +7,7 @@ from pytest_homeassistant.components.diagnostics import get_diagnostics_for_conf
 from pytest_homeassistant.typing import ClientSessionGenerator
 from syrupy.assertion import SnapshotAssertion
 
+from custom_components.paperless_ngx.aiopaperless import PaperlessForbiddenError
 from homeassistant.core import HomeAssistant
 
 from . import setup_integration
@@ -25,3 +26,21 @@ async def test_config_entry_diagnostics(
         await get_diagnostics_for_config_entry(hass, hass_client, mock_config_entry)
         == snapshot
     )
+
+
+async def test_config_entry_diagnostics_without_status(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mock_paperless: AsyncMock,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test diagnostics when the user may not read the system status."""
+    mock_paperless.status.side_effect = PaperlessForbiddenError
+    await setup_integration(hass, mock_config_entry)
+
+    diagnostics = await get_diagnostics_for_config_entry(
+        hass, hass_client, mock_config_entry
+    )
+
+    assert diagnostics["data"]["status"] is None
+    assert diagnostics["data"]["statistics"]["documents_total"] == 999

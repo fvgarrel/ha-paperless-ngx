@@ -131,17 +131,19 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _validate_input(self, user_input: dict[str, Any]) -> dict[str, str]:
         errors: dict[str, str] = {}
 
-        client = PaperlessClient(
-            user_input[CONF_URL],
-            user_input[CONF_API_KEY],
-            session=async_get_clientsession(
-                self.hass, user_input.get(CONF_VERIFY_SSL, True)
-            ),
-        )
-
         try:
+            client = PaperlessClient(
+                user_input[CONF_URL],
+                user_input[CONF_API_KEY],
+                session=async_get_clientsession(
+                    self.hass, user_input.get(CONF_VERIFY_SSL, True)
+                ),
+            )
             await client.initialize()
             await client.statistics()  # test permissions on api
+        except ValueError:
+            # The URL is not an absolute http or https URL.
+            errors[CONF_URL] = "cannot_connect"
         except PaperlessConnectionError:
             errors[CONF_URL] = "cannot_connect"
         except PaperlessInactiveUserError:

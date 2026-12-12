@@ -72,11 +72,20 @@ async def _get_paperless_api(
 ) -> PaperlessClient:
     """Create and initialize paperless-ngx API."""
 
-    api = PaperlessClient(
-        entry.data[CONF_URL],
-        entry.data[CONF_API_KEY],
-        session=async_get_clientsession(hass, entry.data.get(CONF_VERIFY_SSL, True)),
-    )
+    try:
+        api = PaperlessClient(
+            entry.data[CONF_URL],
+            entry.data[CONF_API_KEY],
+            session=async_get_clientsession(
+                hass, entry.data.get(CONF_VERIFY_SSL, True)
+            ),
+        )
+    except ValueError as err:
+        # The stored URL is not an absolute http or https URL.
+        raise ConfigEntryError(
+            translation_domain=DOMAIN,
+            translation_key="cannot_connect",
+        ) from err
 
     try:
         await api.initialize()

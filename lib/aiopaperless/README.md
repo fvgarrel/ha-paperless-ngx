@@ -24,13 +24,17 @@ async def main() -> None:
 
 | Method | Endpoint |
 | --- | --- |
-| `initialize()` | `GET /api/`, reads `X-Api-Version` and `X-Version` |
+| `initialize()` | `GET /api/`, reads `X-Api-Version` and `X-Version` and picks the API version |
 | `statistics()` | `GET /api/statistics/` |
 | `status()` | `GET /api/status/` (needs the system status permission) |
 | `remote_version()` | `GET /api/remote_version/` |
 | `next_asn()` | `GET /api/documents/next_asn/` |
 
-Every request sends `Accept: application/json; version=10`. API versions 9 and 10 are supported.
+API versions 9 and 10 are supported. `initialize()` asks the server without a version and then uses the
+newest version both sides support: 9 for Paperless-ngx 2.x, 10 for 3.x. All later requests send it as
+`Accept: application/json; version=<n>`. The endpoint methods call `initialize()` themselves if needed.
+
+`PaperlessClient` raises `ValueError` if the URL is not an absolute `http` or `https` URL.
 
 ## Errors
 

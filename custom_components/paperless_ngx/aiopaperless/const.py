@@ -2,11 +2,13 @@
 
 from typing import Final
 
-# API version sent with every request. Paperless-ngx keeps an older API
-# version available for at least one year after a new one is released.
+# Newest API version the client supports. The client uses the newest
+# version that both the client and the server support (see initialize()).
+# Paperless-ngx 2.x supports up to 9, 3.x supports 9 and 10.
 API_VERSION: Final = 10
 
-# Oldest API version the client still works with.
+# Oldest API version the client still works with. The endpoints the client
+# uses are the same in versions 9 and 10.
 MIN_API_VERSION: Final = 9
 
 DEFAULT_TIMEOUT: Final = 10.0
