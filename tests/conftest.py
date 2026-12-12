@@ -86,17 +86,9 @@ def mock_inbox_data() -> dict[str, Any]:
     return load_json_object_fixture("test_data_inbox.json", DOMAIN)
 
 
-@pytest.fixture(autouse=True)
-def mock_paperless(
-    mock_statistic_data: MagicMock,
-    mock_status_data: MagicMock,
-    mock_remote_version_data: MagicMock,
-    mock_profile_data: MagicMock,
-    mock_ui_settings_data: MagicMock,
-    mock_inbox_data: dict[str, Any],
-    document_server: DocumentServer,
-) -> Generator[AsyncMock]:
-    """Mock the Paperless-ngx client."""
+@pytest.fixture
+def mock_paperless_client() -> Generator[MagicMock]:
+    """Mock the class of the Paperless-ngx client."""
     with (
         patch(
             "custom_components.paperless_ngx.PaperlessClient",
@@ -107,38 +99,53 @@ def mock_paperless(
             new=paperless_mock,
         ),
     ):
-        paperless = paperless_mock.return_value
+        yield paperless_mock
 
-        paperless.server_url = URL("http://paperless.example.com/")
-        paperless.server_version = "2.3.0"
-        paperless.profile = Profile.from_dict(mock_profile_data)
-        paperless.initialize.return_value = None
-        paperless.documents = _resource(DocumentsResource)
-        paperless.documents.next_asn.return_value = 100
-        paperless.documents.to_list.return_value = [
-            document_server.load(item) for item in mock_inbox_data["documents"]
-        ]
-        paperless.documents.get.side_effect = document_server.get
-        paperless.correspondents = _resource(CorrespondentsResource)
-        paperless.correspondents.to_list.return_value = [
-            Correspondent.from_dict(item) for item in mock_inbox_data["correspondents"]
-        ]
-        paperless.document_types = _resource(DocumentTypesResource)
-        paperless.document_types.to_list.return_value = [
-            DocumentType.from_dict(item) for item in mock_inbox_data["document_types"]
-        ]
-        paperless.custom_fields = _resource(CustomFieldsResource)
-        paperless.custom_fields.to_list.return_value = [
-            CustomField.from_dict(item) for item in mock_inbox_data["custom_fields"]
-        ]
-        paperless.statistics.return_value = Statistics.from_dict(mock_statistic_data)
-        paperless.system_status.return_value = SystemStatus.from_dict(mock_status_data)
-        paperless.remote_version.return_value = RemoteVersion.from_dict(
-            mock_remote_version_data
-        )
-        paperless.ui_settings.return_value = UiSettings.from_dict(mock_ui_settings_data)
 
-        yield paperless
+@pytest.fixture(autouse=True)
+def mock_paperless(
+    mock_paperless_client: MagicMock,
+    mock_statistic_data: MagicMock,
+    mock_status_data: MagicMock,
+    mock_remote_version_data: MagicMock,
+    mock_profile_data: MagicMock,
+    mock_ui_settings_data: MagicMock,
+    mock_inbox_data: dict[str, Any],
+    document_server: DocumentServer,
+) -> AsyncMock:
+    """Mock the Paperless-ngx client."""
+    paperless = mock_paperless_client.return_value
+
+    paperless.server_url = URL("http://paperless.example.com/")
+    paperless.server_version = "2.3.0"
+    paperless.profile = Profile.from_dict(mock_profile_data)
+    paperless.initialize.return_value = None
+    paperless.documents = _resource(DocumentsResource)
+    paperless.documents.next_asn.return_value = 100
+    paperless.documents.to_list.return_value = [
+        document_server.load(item) for item in mock_inbox_data["documents"]
+    ]
+    paperless.documents.get.side_effect = document_server.get
+    paperless.correspondents = _resource(CorrespondentsResource)
+    paperless.correspondents.to_list.return_value = [
+        Correspondent.from_dict(item) for item in mock_inbox_data["correspondents"]
+    ]
+    paperless.document_types = _resource(DocumentTypesResource)
+    paperless.document_types.to_list.return_value = [
+        DocumentType.from_dict(item) for item in mock_inbox_data["document_types"]
+    ]
+    paperless.custom_fields = _resource(CustomFieldsResource)
+    paperless.custom_fields.to_list.return_value = [
+        CustomField.from_dict(item) for item in mock_inbox_data["custom_fields"]
+    ]
+    paperless.statistics.return_value = Statistics.from_dict(mock_statistic_data)
+    paperless.system_status.return_value = SystemStatus.from_dict(mock_status_data)
+    paperless.remote_version.return_value = RemoteVersion.from_dict(
+        mock_remote_version_data
+    )
+    paperless.ui_settings.return_value = UiSettings.from_dict(mock_ui_settings_data)
+
+    return paperless
 
 
 class _MockQuery:

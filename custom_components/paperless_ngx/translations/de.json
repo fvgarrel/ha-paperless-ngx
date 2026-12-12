@@ -27,12 +27,12 @@
       "reconfigure": {
         "data": {
           "api_key": "API-Schlüssel",
-          "url": "URL",
+          "url": "Host oder URL",
           "verify_ssl": "SSL-Zertifikat überprüfen"
         },
         "data_description": {
           "api_key": "API-Schlüssel zur Verbindung mit der Paperless-ngx-API",
-          "url": "URL zur Verbindung mit der Paperless-ngx-Instanz",
+          "url": "Hostname, IP-Adresse oder URL der Paperless-ngx-Instanz, zum Beispiel paperless.local:8000. Ohne http:// oder https:// wird zuerst HTTPS und dann HTTP versucht.",
           "verify_ssl": "Prüfung des SSL-Zertifikats der Paperless-ngx-Instanz. Deaktiviere diese Option, wenn du ein selbstsigniertes Zertifikat verwendest."
         },
         "title": "Paperless-ngx-Instanz neu konfigurieren"
@@ -40,12 +40,12 @@
       "user": {
         "data": {
           "api_key": "API-Schlüssel",
-          "url": "URL",
+          "url": "Host oder URL",
           "verify_ssl": "SSL-Zertifikat überprüfen"
         },
         "data_description": {
           "api_key": "API-Schlüssel zur Verbindung mit der Paperless-ngx-API",
-          "url": "URL zur Verbindung mit der Paperless-ngx-Instanz",
+          "url": "Hostname, IP-Adresse oder URL der Paperless-ngx-Instanz, zum Beispiel paperless.local:8000. Ohne http:// oder https:// wird zuerst HTTPS und dann HTTP versucht.",
           "verify_ssl": "Prüfung des SSL-Zertifikats der Paperless-ngx-Instanz. Deaktiviere diese Option, wenn du ein selbstsigniertes Zertifikat verwendest."
         },
         "title": "Paperless-ngx-Instanz hinzufügen"

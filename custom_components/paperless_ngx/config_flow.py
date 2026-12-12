@@ -1,8 +1,12 @@
 """Config flow for the Paperless-ngx integration."""
 
 from collections.abc import Mapping
+import contextlib
+import ipaddress
+import re
 from typing import Any, override
 
+import aiohttp
 import probatio
 
 from homeassistant.config_entries import (
@@ -45,6 +49,9 @@ STEP_USER_DATA_SCHEMA = probatio.Schema(
 # Value of the due date field option that selects no field.
 NO_FIELD = "none"
 
+# The start of a URL with a scheme, such as "https://".
+_SCHEME_PREFIX = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+
 
 class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Paperless-ngx."""
@@ -66,18 +73,13 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
 
         errors: dict[str, str] = {}
         if user_input is not None:
-            self._async_abort_entries_match(
-                {
-                    CONF_URL: user_input[CONF_URL],
-                    CONF_API_KEY: user_input[CONF_API_KEY],
-                }
-            )
+            self._async_abort_if_configured(user_input)
 
-            client, errors = await self._validate_input(user_input)
+            data, client, errors = await self._validate_input(user_input)
 
             if client is not None:
                 return self.async_create_entry(
-                    title=await _async_entry_title(client), data=user_input
+                    title=await _async_entry_title(client), data=data
                 )
 
         return self.async_show_form(
@@ -93,17 +95,12 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
 
         errors: dict[str, str] = {}
         if user_input is not None:
-            self._async_abort_entries_match(
-                {
-                    CONF_URL: user_input[CONF_URL],
-                    CONF_API_KEY: user_input[CONF_API_KEY],
-                }
-            )
+            self._async_abort_if_configured(user_input)
 
-            _, errors = await self._validate_input(user_input)
+            data, _, errors = await self._validate_input(user_input)
 
             if not errors:
-                return self.async_update_reload_and_abort(entry, data=user_input)
+                return self.async_update_reload_and_abort(entry, data=data)
 
         if user_input is not None:
             suggested_values = user_input
@@ -139,7 +136,7 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             updated_data = {**entry.data, CONF_API_KEY: user_input[CONF_API_KEY]}
 
-            _, errors = await self._validate_input(updated_data)
+            _, _, errors = await self._validate_input(updated_data)
 
             if not errors:
                 return self.async_update_reload_and_abort(
@@ -155,24 +152,38 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    @callback
+    def _async_abort_if_configured(self, user_input: Mapping[str, Any]) -> None:
+        """Abort if an entry with the URL and API key of the input exists.
+
+        For a host without a scheme, an entry with the host and either
+        https or http matches.
+        """
+        for url in _candidate_urls(user_input[CONF_URL]):
+            self._async_abort_entries_match(
+                {CONF_URL: url, CONF_API_KEY: user_input[CONF_API_KEY]}
+            )
+
     async def _validate_input(
-        self, user_input: dict[str, Any]
-    ) -> tuple[PaperlessClient | None, dict[str, str]]:
+        self, user_input: Mapping[str, Any]
+    ) -> tuple[dict[str, Any], PaperlessClient | None, dict[str, str]]:
         """Connect to Paperless-ngx with the user input.
 
-        Return the initialized client, or None and the errors to show.
+        Return the entry data, with the URL that reached the server, and the
+        initialized client. If the connection fails, the client is None and
+        the errors to show are returned.
         """
         errors: dict[str, str] = {}
+        data = dict(user_input)
 
         try:
-            client = PaperlessClient(
-                user_input[CONF_URL],
+            data[CONF_URL], client = await _async_connect(
+                _candidate_urls(user_input[CONF_URL]),
                 user_input[CONF_API_KEY],
-                session=async_get_clientsession(
+                async_get_clientsession(
                     self.hass, user_input.get(CONF_VERIFY_SSL, True)
                 ),
             )
-            await client.initialize()
         except ValueError:
             # The URL is not an absolute http or https URL.
             errors[CONF_URL] = "cannot_connect"
@@ -192,9 +203,9 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
             LOGGER.exception("Unexpected exception: %s", err)
             errors["base"] = "unknown"
         else:
-            return client, {}
+            return data, client, {}
 
-        return None, errors
+        return data, None, errors
 
 
 class PaperlessOptionsFlow(OptionsFlowWithReload):
@@ -248,6 +259,45 @@ class PaperlessOptionsFlow(OptionsFlowWithReload):
                 }
             ),
         )
+
+
+def _candidate_urls(url: str) -> list[str]:
+    """Return the URLs to try for the URL or host the user entered.
+
+    A URL with a scheme is used as entered. A host or IP address, optionally
+    with port and path, such as ``paperless.local:8000``, is tried with
+    https first and then with http.
+    """
+    url = url.strip()
+    if _SCHEME_PREFIX.match(url):
+        return [url]
+    with contextlib.suppress(ValueError):
+        if ipaddress.ip_address(url).version == 6:
+            # A URL has IPv6 addresses in brackets.
+            url = f"[{url}]"
+    return [f"https://{url}", f"http://{url}"]
+
+
+async def _async_connect(
+    urls: list[str], token: str, session: aiohttp.ClientSession
+) -> tuple[str, PaperlessClient]:
+    """Return the first URL that reaches the server and its initialized client.
+
+    The next URL is tried only if the server cannot be reached at a URL,
+    not if it answers with an error, such as for an invalid API key.
+    Raises the error of the last URL.
+    """
+    for url in urls[:-1]:
+        client = PaperlessClient(url, token, session=session)
+        try:
+            await client.initialize()
+        except PaperlessConnectionError as err:
+            LOGGER.debug("Cannot connect to %s, trying the next URL: %s", url, err)
+        else:
+            return url, client
+    client = PaperlessClient(urls[-1], token, session=session)
+    await client.initialize()
+    return urls[-1], client
 
 
 async def _async_entry_title(client: PaperlessClient) -> str:

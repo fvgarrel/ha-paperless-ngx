@@ -27,12 +27,12 @@
       "reconfigure": {
         "data": {
           "api_key": "API key",
-          "url": "URL",
+          "url": "Host or URL",
           "verify_ssl": "Verify SSL certificate"
         },
         "data_description": {
           "api_key": "API key to connect to the Paperless-ngx API",
-          "url": "URL to connect to the Paperless-ngx instance",
+          "url": "Hostname, IP address or URL of the Paperless-ngx instance, for example paperless.local:8000. Without http:// or https://, HTTPS is tried first and then HTTP.",
           "verify_ssl": "Verify the SSL certificate of the Paperless-ngx instance. Disable this option if you’re using a self-signed certificate."
         },
         "title": "Reconfigure Paperless-ngx instance"
@@ -40,12 +40,12 @@
       "user": {
         "data": {
           "api_key": "API key",
-          "url": "URL",
+          "url": "Host or URL",
           "verify_ssl": "Verify SSL certificate"
         },
         "data_description": {
           "api_key": "API key to connect to the Paperless-ngx API",
-          "url": "URL to connect to the Paperless-ngx instance",
+          "url": "Hostname, IP address or URL of the Paperless-ngx instance, for example paperless.local:8000. Without http:// or https://, HTTPS is tried first and then HTTP.",
           "verify_ssl": "Verify the SSL certificate of the Paperless-ngx instance. Disable this option if you’re using a self-signed certificate."
         },
         "title": "Add Paperless-ngx instance"
