@@ -1,0 +1,4 @@
+homeassistant==2026.12.2
+pytest-homeassistant==2026.12.2
+pytest-cov==7.0.0
+pypaperless==5.2.3
