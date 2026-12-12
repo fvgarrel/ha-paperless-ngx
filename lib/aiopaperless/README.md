@@ -267,7 +267,13 @@ await client.documents.where(lambda d: d.title.contains("draft")).delete()
 Every request sends `Accept: application/json; version=10`, so Paperless-ngx 3.0 or newer is required.
 `initialize()` raises `PaperlessUnsupportedVersionError` for older servers.
 
-`PaperlessClient` raises `ValueError` if the URL is not an absolute `http` or `https` URL.
+`PaperlessClient` takes the URL of the server, with or without `/api`, or only its host or IP address, optionally
+with port and path, such as `paperless.local:8000`. For a host without a scheme, `initialize()` tries `https` first
+and `http` only if the server cannot be reached with `https` (`PaperlessConnectionError`, which includes TLS errors
+and timeouts). If the server answers with `https`, even with an error such as an invalid token, `http` is not tried.
+After `initialize()`, `base_url` and `server_url` hold the URL that worked, so an application can save `server_url`
+instead of the host and does not have to try again on every start. `PaperlessClient` raises `ValueError` for anything
+else, such as another scheme or an invalid port.
 
 ## Structure
 
