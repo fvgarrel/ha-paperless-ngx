@@ -275,3 +275,14 @@ disallow_untyped_decorators = true
 disallow_untyped_defs = true
 warn_return_any = true
 warn_unreachable = true
+
+# Coverage minimum of 95 %, as required by the Platinum tier of the quality scale.
+# Kept here so local runs (`pytest --cov`) and CI enforce the same limit.
+[tool.coverage.run]
+source = ["custom_components/paperless_ngx"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
+skip_covered = true
