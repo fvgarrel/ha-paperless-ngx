@@ -215,7 +215,7 @@ class PaperlessOptionsFlow(OptionsFlowWithReload):
             )
 
         try:
-            fields = await entry.runtime_data.inbox.api.custom_fields.list()
+            fields = await entry.runtime_data.inbox.api.custom_fields.to_list()
         except PaperlessForbiddenError:
             return self.async_abort(reason="custom_fields_forbidden")
         except PaperlessConnectionError:

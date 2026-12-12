@@ -51,6 +51,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
 from . import setup_integration
+from .conftest import query_params
 
 ENTITY_ID = "todo.paperless_ngx_inbox"
 
@@ -112,11 +113,12 @@ async def test_todo_items(
     await setup_integration(hass, mock_config_entry)
 
     assert await _items(hass_ws_client) == snapshot
-    mock_paperless.documents.list.assert_called_once_with(
-        is_in_inbox=True, ordering=("-added", "-id")
-    )
-    [correspondent_ids] = mock_paperless.correspondents.list.call_args.args
-    assert sorted(correspondent_ids) == [1, 7]
+    mock_paperless.documents.to_list.assert_called_once_with()
+    assert query_params(mock_paperless.documents) == {
+        "is_in_inbox": "true",
+        "ordering": ["-added", "-id"],
+    }
+    assert query_params(mock_paperless.correspondents) == {"id__in": (1, 7)}
 
 
 async def test_todo_items_without_names(
@@ -126,8 +128,8 @@ async def test_todo_items_without_names(
     hass_ws_client: WebSocketGenerator,
 ) -> None:
     """Names the user may not see are left out of the descriptions."""
-    mock_paperless.correspondents.list.side_effect = PaperlessForbiddenError
-    mock_paperless.document_types.list.side_effect = PaperlessForbiddenError
+    mock_paperless.correspondents.to_list.side_effect = PaperlessForbiddenError
+    mock_paperless.document_types.to_list.side_effect = PaperlessForbiddenError
 
     await setup_integration(hass, mock_config_entry)
 
@@ -168,8 +170,8 @@ async def test_new_document(
     await setup_integration(hass, mock_config_entry)
     assert hass.states.get(ENTITY_ID).state == "3"
 
-    documents = mock_paperless.documents.list.return_value
-    mock_paperless.documents.list.return_value = documents[1:]
+    documents = mock_paperless.documents.to_list.return_value
+    mock_paperless.documents.to_list.return_value = documents[1:]
     freezer.tick(UPDATE_INTERVAL_INBOX)
     async_fire_time_changed(hass)
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -177,7 +179,7 @@ async def test_new_document(
     assert hass.states.get(ENTITY_ID).state == "2"
 
     new_document = replace(documents[0], id=4, title="New letter")
-    mock_paperless.documents.list.return_value = [new_document, *documents[1:]]
+    mock_paperless.documents.to_list.return_value = [new_document, *documents[1:]]
     freezer.tick(UPDATE_INTERVAL_INBOX)
     async_fire_time_changed(hass)
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -202,8 +204,8 @@ async def test_complete_item(
     initial = await client.receive_json()
     assert len(initial["event"]["items"]) == 3
     statistics_calls = mock_paperless.statistics.call_count
-    documents = mock_paperless.documents.list.return_value
-    mock_paperless.documents.list.return_value = _without(documents, 1)
+    documents = mock_paperless.documents.to_list.return_value
+    mock_paperless.documents.to_list.return_value = _without(documents, 1)
 
     await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
 
@@ -324,7 +326,7 @@ async def test_reopen_item(
 ) -> None:
     """Reopening an item adds back the removed inbox tags to the current tags."""
     await setup_integration(hass, mock_config_entry)
-    document = mock_paperless.documents.list.return_value[2]
+    document = mock_paperless.documents.to_list.return_value[2]
 
     with patch.object(PaperlessInboxCoordinator, "async_request_refresh"):
         await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
@@ -375,15 +377,15 @@ async def test_completed_when_refresh_fails(
 ) -> None:
     """A failed refresh keeps completed documents completed."""
     await setup_integration(hass, mock_config_entry)
-    documents = mock_paperless.documents.list.return_value
-    mock_paperless.documents.list.side_effect = PaperlessConnectionError
+    documents = mock_paperless.documents.to_list.return_value
+    mock_paperless.documents.to_list.side_effect = PaperlessConnectionError
 
     await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
 
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
 
-    mock_paperless.documents.list.side_effect = None
-    mock_paperless.documents.list.return_value = _without(documents, 1)
+    mock_paperless.documents.to_list.side_effect = None
+    mock_paperless.documents.to_list.return_value = _without(documents, 1)
     freezer.tick(UPDATE_INTERVAL_INBOX)
     async_fire_time_changed(hass)
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -398,8 +400,8 @@ async def test_document_gone(
 ) -> None:
     """A document deleted meanwhile raises an error and refreshes the list."""
     await setup_integration(hass, mock_config_entry)
-    documents = mock_paperless.documents.list.return_value
-    mock_paperless.documents.list.return_value = _without(documents, 1)
+    documents = mock_paperless.documents.to_list.return_value
+    mock_paperless.documents.to_list.return_value = _without(documents, 1)
     mock_paperless.documents.update.side_effect = PaperlessNotFoundError
 
     with pytest.raises(ServiceValidationError) as err:
@@ -525,16 +527,16 @@ async def test_inbox_unavailable(
     hass_ws_client: WebSocketGenerator,
 ) -> None:
     """Without the permission to view documents, the list is unavailable."""
-    documents = mock_paperless.documents.list.return_value
-    mock_paperless.documents.list.side_effect = PaperlessForbiddenError
+    documents = mock_paperless.documents.to_list.return_value
+    mock_paperless.documents.to_list.side_effect = PaperlessForbiddenError
 
     await setup_integration(hass, mock_config_entry)
 
     assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
     assert await _items(hass_ws_client) == []
 
-    mock_paperless.documents.list.side_effect = None
-    mock_paperless.documents.list.return_value = documents
+    mock_paperless.documents.to_list.side_effect = None
+    mock_paperless.documents.to_list.return_value = documents
     freezer.tick(UPDATE_INTERVAL_INBOX)
     async_fire_time_changed(hass)
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -557,7 +559,7 @@ async def test_no_due_dates_without_field(
     with pytest.raises(ServiceValidationError) as err:
         await _update_item(hass, item="1", due_date="2026-12-31")
     assert err.value.translation_key == "update_field_not_supported"
-    mock_paperless.custom_fields.list.assert_not_called()
+    mock_paperless.custom_fields.to_list.assert_not_called()
 
 
 @WITH_DUE_DATES
@@ -568,7 +570,7 @@ async def test_due_dates(
     hass_ws_client: WebSocketGenerator,
 ) -> None:
     """The values of the selected field are the due dates of the items."""
-    documents = mock_paperless.documents.list.return_value
+    documents = mock_paperless.documents.to_list.return_value
     # A value that is no date is ignored.
     documents[0] = replace(
         documents[0], custom_fields=[CustomFieldInstance(field=1, value="soon")]
@@ -586,7 +588,8 @@ async def test_due_dates(
         | TodoListEntityFeature.SET_DUE_DATE_ON_ITEM
         | TodoListEntityFeature.SET_DESCRIPTION_ON_ITEM
     )
-    mock_paperless.custom_fields.list.assert_called_once_with([1])
+    mock_paperless.custom_fields.to_list.assert_called_once_with()
+    assert query_params(mock_paperless.custom_fields) == {"id": "1"}
 
 
 @WITH_DUE_DATES
@@ -598,7 +601,7 @@ async def test_set_due_date(
 ) -> None:
     """Setting a due date keeps the other custom fields of the document."""
     await setup_integration(hass, mock_config_entry)
-    document = mock_paperless.documents.list.return_value[0]
+    document = mock_paperless.documents.to_list.return_value[0]
     # Meanwhile, the document got another custom field in Paperless-ngx.
     amount = CustomFieldInstance(field=2, value="EUR12.00")
     mock_paperless.documents.get.return_value = replace(
@@ -628,7 +631,7 @@ async def test_change_due_date(
 ) -> None:
     """Changing a due date replaces the value of the field."""
     await setup_integration(hass, mock_config_entry)
-    document = mock_paperless.documents.list.return_value[2]
+    document = mock_paperless.documents.to_list.return_value[2]
     mock_paperless.documents.get.return_value = document
 
     await _update_item(hass, item="1", due_date="2027-01-10")
@@ -654,7 +657,7 @@ async def test_clear_due_date(
     """Clearing a due date removes the field from the document."""
     await setup_integration(hass, mock_config_entry)
     mock_paperless.documents.get.return_value = (
-        mock_paperless.documents.list.return_value[2]
+        mock_paperless.documents.to_list.return_value[2]
     )
 
     await _update_item(hass, item="1", due_date=None)
@@ -692,7 +695,7 @@ async def test_complete_and_set_due_date(
     """Completing an item and setting its due date sends one change."""
     await setup_integration(hass, mock_config_entry)
     mock_paperless.documents.get.return_value = (
-        mock_paperless.documents.list.return_value[0]
+        mock_paperless.documents.to_list.return_value[0]
     )
 
     await _update_item(
@@ -717,7 +720,7 @@ async def test_reopen_and_set_due_date(
 ) -> None:
     """Reopening an item and setting its due date sends one change."""
     await setup_integration(hass, mock_config_entry)
-    document = mock_paperless.documents.list.return_value[2]
+    document = mock_paperless.documents.to_list.return_value[2]
 
     with patch.object(PaperlessInboxCoordinator, "async_request_refresh"):
         await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
@@ -749,7 +752,7 @@ async def test_due_date_rejected_message(
     """The nested errors of rejected custom fields are part of the message."""
     await setup_integration(hass, mock_config_entry)
     mock_paperless.documents.get.return_value = (
-        mock_paperless.documents.list.return_value[2]
+        mock_paperless.documents.to_list.return_value[2]
     )
     mock_paperless.documents.update.side_effect = PaperlessValidationError(
         errors={

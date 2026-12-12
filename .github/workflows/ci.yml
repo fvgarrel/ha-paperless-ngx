@@ -41,6 +41,10 @@ jobs:
           activate-environment: true
       - run: uv pip install -r requirements_test.txt
       - run: mypy custom_components
+      - name: Check the types of the client library API
+        env:
+          MYPYPATH: custom_components/paperless_ngx
+        run: mypy lib/aiopaperless/type_checks
 
   pylint:
     name: Pylint

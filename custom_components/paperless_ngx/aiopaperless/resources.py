@@ -1,23 +1,23 @@
 """Endpoint groups of the Paperless-ngx client, such as client.documents."""
 
-# The builtins prefix keeps annotations from resolving to the list() methods.
-import builtins
-from collections.abc import AsyncIterator, Collection, Iterable, Sequence
+from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator, Callable, Collection, Iterable
 import dataclasses
-from typing import Any, ClassVar, Final
+from typing import Any, ClassVar, Final, override
 
-from ._transport import Query, Transport, parse_model
-from .const import DEFAULT_PAGE_SIZE
+from ._transport import Transport, parse_model
 from .exceptions import PaperlessResponseError
+from .fields import Condition, DocumentFields, NamedObjectFields, TagFields
 from .models import (
     Correspondent,
     CustomField,
     CustomFieldInstance,
     Document,
     DocumentType,
-    PaperlessModel,
+    PaperlessEntity,
     Tag,
 )
+from .query import DocumentQuery, Endpoint, OrderKey, Query
 
 # The document endpoints can leave out fields. Requesting only the fields of
 # the model keeps the large content field out of the response.
@@ -39,114 +39,147 @@ class Resource:
         """Initialize the resource with the transport of the client."""
         self._transport = transport
 
-    async def _iter_pages[ModelT: PaperlessModel](
-        self,
-        model: type[ModelT],
-        path: str,
-        query: Query | None = None,
-        *,
-        page_size: int = DEFAULT_PAGE_SIZE,
-    ) -> AsyncIterator[ModelT]:
-        """Yield the objects of all pages of a list endpoint.
 
-        Pages are requested by number until the server reports no next page.
-        The absolute URL in "next" is not followed, because behind a reverse
-        proxy it can point to the wrong host or scheme.
-        """
-        page = 1
-        while True:
-            data = await self._transport.get_json(
-                path, query={**(query or {}), "page": page, "page_size": page_size}
-            )
-            if not isinstance(data, dict) or not isinstance(
-                results := data.get("results"), list
-            ):
-                msg = f"Expected a page of results from {path}, got {data!r:.100}"
-                raise PaperlessResponseError(msg)
-            for item in results:
-                yield parse_model(model, item)
-            # An empty page ends the loop even if the server claims there is
-            # another one, so a broken server cannot make it run forever.
-            if data.get("next") is None or not results:
-                return
-            page += 1
+class QueryResource[ModelT: PaperlessEntity, FieldsT, QueryT: Query[Any, Any]](
+    Resource, ABC
+):
+    """Base class of a collection that works like a query of all its objects.
 
-
-class NamedObjectsResource[ModelT: PaperlessModel](Resource):
-    """Base class of a collection of named objects, such as tags."""
+    ``client.tags.where(...)`` starts a query, and ``await client.tags.to_list()``
+    returns all tags.
+    """
 
     _path: ClassVar[str]
     _model: type[ModelT]
+    _fields: FieldsT
+    # Value of the "fields" parameter that limits responses to the model,
+    # for endpoints that support it.
+    _response_fields: ClassVar[str | None] = None
 
-    async def list(self, ids: Iterable[int] | None = None) -> builtins.list[ModelT]:
-        """Return the objects the user may see, or only those with the given IDs.
+    def query(self) -> QueryT:
+        """Return a query of all objects of the collection."""
+        return self._new_query(
+            Endpoint(
+                transport=self._transport,
+                path=self._path,
+                model=self._model,
+                fields=self._fields,
+                response_fields=self._response_fields,
+            )
+        )
 
-        IDs of objects that do not exist or that the user may not see are
-        left out of the result.
-        """
-        query: dict[str, Any] = {}
-        if ids is not None:
-            if not (wanted := sorted(set(ids))):
-                return []
-            query["id__in"] = wanted
-        return [item async for item in self._iter_pages(self._model, self._path, query)]
+    @abstractmethod
+    def _new_query(self, endpoint: Endpoint[ModelT, FieldsT]) -> QueryT:
+        """Return a query of all objects of an endpoint."""
+
+    def where(self, predicate: Callable[[FieldsT], Condition]) -> QueryT:
+        """Return a query of the objects that meet a condition, see Query.where()."""
+        return self.query().where(predicate)
+
+    def order_by(
+        self, key: Callable[[FieldsT], OrderKey | tuple[OrderKey, ...]]
+    ) -> QueryT:
+        """Return a query of all objects in an order, see Query.order_by()."""
+        return self.query().order_by(key)
+
+    def limit(self, count: int) -> QueryT:
+        """Return a query of at most count objects."""
+        return self.query().limit(count)
+
+    async def count(self) -> int:
+        """Return the number of objects the user may see."""
+        return await self.query().count()
+
+    async def exists(self) -> bool:
+        """Return whether the user may see at least one object."""
+        return await self.query().exists()
+
+    async def first(self) -> ModelT | None:
+        """Return the first object, or None if there is none."""
+        result: ModelT | None = await self.query().first()
+        return result
+
+    async def to_list(self) -> list[ModelT]:
+        """Return all objects the user may see."""
+        result: list[ModelT] = await self.query().to_list()
+        return result
+
+    def __aiter__(self) -> AsyncIterator[ModelT]:
+        """Iterate over all objects the user may see."""
+        iterator: AsyncIterator[ModelT] = aiter(self.query())
+        return iterator
 
 
-class TagsResource(NamedObjectsResource[Tag]):
+class NamedObjectsResource[ModelT: PaperlessEntity, FieldsT: NamedObjectFields](
+    QueryResource[ModelT, FieldsT, Query[ModelT, FieldsT]]
+):
+    """Base class of a collection of named objects, such as tags."""
+
+    @override
+    def _new_query(self, endpoint: Endpoint[ModelT, FieldsT]) -> Query[ModelT, FieldsT]:
+        """Return a query of all objects of an endpoint."""
+        return Query(endpoint)
+
+
+class TagsResource(NamedObjectsResource[Tag, TagFields]):
     """Endpoints below /api/tags/."""
 
     _path = "tags/"
     _model = Tag
+    _fields = TagFields()
 
 
-class CorrespondentsResource(NamedObjectsResource[Correspondent]):
+class CorrespondentsResource(NamedObjectsResource[Correspondent, NamedObjectFields]):
     """Endpoints below /api/correspondents/."""
 
     _path = "correspondents/"
     _model = Correspondent
+    _fields = NamedObjectFields()
 
 
-class DocumentTypesResource(NamedObjectsResource[DocumentType]):
+class DocumentTypesResource(NamedObjectsResource[DocumentType, NamedObjectFields]):
     """Endpoints below /api/document_types/."""
 
     _path = "document_types/"
     _model = DocumentType
+    _fields = NamedObjectFields()
 
 
-class CustomFieldsResource(NamedObjectsResource[CustomField]):
-    """Endpoints below /api/custom_fields/."""
+class CustomFieldsResource(NamedObjectsResource[CustomField, NamedObjectFields]):
+    """Endpoints below /api/custom_fields/.
+
+    Listing the fields needs the permission to view custom fields.
+    """
 
     _path = "custom_fields/"
     _model = CustomField
+    _fields = NamedObjectFields()
 
 
-class DocumentsResource(Resource):
+class DocumentsResource(QueryResource[Document, DocumentFields, DocumentQuery]):
     """Endpoints below /api/documents/."""
 
-    async def list(
-        self,
-        *,
-        is_in_inbox: bool | None = None,
-        ordering: str | Sequence[str] | None = None,
-    ) -> builtins.list[Document]:
-        """Return the documents the user may see, from all pages.
+    _path = "documents/"
+    _model = Document
+    _fields = DocumentFields()
+    _response_fields = DOCUMENT_FIELDS
 
-        is_in_inbox limits the result to documents with (True) or without
-        (False) an inbox tag. ordering is one or more field names such as
-        "-added"; a leading minus sorts in descending order. End it with a
-        unique field such as "-id", so the order of the pages is stable.
-        """
-        query: Query = {
-            "fields": DOCUMENT_FIELDS,
-            "is_in_inbox": is_in_inbox,
-            "ordering": ordering,
-        }
-        documents: dict[int, Document] = {}
-        async for document in self._iter_pages(Document, "documents/", query):
-            # A document added while the pages are fetched moves the others
-            # to the next page, so one can show up twice.
-            documents.setdefault(document.id, document)
-        return builtins.list(documents.values())
+    @override
+    def _new_query(self, endpoint: Endpoint[Document, DocumentFields]) -> DocumentQuery:
+        """Return a query of all documents."""
+        return DocumentQuery(endpoint)
+
+    def search(self, text: str) -> DocumentQuery:
+        """Return a query of the documents the full-text search finds."""
+        return self.query().search(text)
+
+    def search_title(self, text: str) -> DocumentQuery:
+        """Return a query of the documents whose title the search finds."""
+        return self.query().search_title(text)
+
+    def more_like(self, document: int | Document) -> DocumentQuery:
+        """Return a query of the documents similar to a document."""
+        return self.query().more_like(document)
 
     async def get(self, document_id: int) -> Document:
         """Return one document. Raises PaperlessNotFoundError if it is unknown."""
@@ -181,7 +214,7 @@ class DocumentsResource(Resource):
         if title is not None:
             body["title"] = title
         if tags is not None:
-            body["tags"] = builtins.list(tags)
+            body["tags"] = list(tags)
         if custom_fields is not None:
             body["custom_fields"] = [
                 {"field": instance.field, "value": instance.value}

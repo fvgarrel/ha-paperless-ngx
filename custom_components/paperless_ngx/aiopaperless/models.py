@@ -35,6 +35,16 @@ class PaperlessModel(DataClassDictMixin):
         serialization_strategy = {str: {"deserialize": _strict_str}}
 
 
+@dataclass(frozen=True, kw_only=True)
+class PaperlessEntity(PaperlessModel):
+    """Base class of the objects of a collection, such as documents or tags.
+
+    Every object of a collection has a unique ID.
+    """
+
+    id: int
+
+
 class ServiceStatus(StrEnum):
     """Health of a service reported by the system status endpoint."""
 
@@ -215,13 +225,12 @@ class CustomFieldDataType(StrEnum):
 
 
 @dataclass(frozen=True, kw_only=True)
-class CustomField(PaperlessModel):
+class CustomField(PaperlessEntity):
     """A custom field from /api/custom_fields/.
 
     Listing the fields needs the permission to view custom fields.
     """
 
-    id: int
     name: str
     data_type: CustomFieldDataType
 
@@ -241,7 +250,7 @@ class CustomFieldInstance(PaperlessModel):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Document(PaperlessModel):
+class Document(PaperlessEntity):
     """Metadata of a document from /api/documents/, without its content.
 
     The client requests exactly these fields. created is a date since API
@@ -251,7 +260,6 @@ class Document(PaperlessModel):
     document with their values.
     """
 
-    id: int
     title: str
     tags: list[int]
     correspondent: int | None
@@ -265,29 +273,26 @@ class Document(PaperlessModel):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Tag(PaperlessModel):
+class Tag(PaperlessEntity):
     """A tag from /api/tags/.
 
     Documents with an inbox tag are in the inbox. More than one tag can be
     an inbox tag.
     """
 
-    id: int
     name: str
     is_inbox_tag: bool
 
 
 @dataclass(frozen=True, kw_only=True)
-class Correspondent(PaperlessModel):
+class Correspondent(PaperlessEntity):
     """A correspondent from /api/correspondents/."""
 
-    id: int
     name: str
 
 
 @dataclass(frozen=True, kw_only=True)
-class DocumentType(PaperlessModel):
+class DocumentType(PaperlessEntity):
     """A document type from /api/document_types/."""
 
-    id: int
     name: str

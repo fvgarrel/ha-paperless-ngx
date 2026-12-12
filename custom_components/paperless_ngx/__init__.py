@@ -103,7 +103,7 @@ async def _async_due_date_field_id(
         ir.async_delete_issue(hass, DOMAIN, issue_id)
         return None
     try:
-        fields = await api.custom_fields.list([field_id])
+        fields = await api.custom_fields.where(lambda f: f.id == field_id).to_list()
     except PaperlessError as err:
         # For example without the permission to view custom fields. An issue
         # from an earlier setup is kept, since the field may still be gone.

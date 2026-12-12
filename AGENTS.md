@@ -10,7 +10,7 @@ Core and ships its own client for the Paperless-ngx REST API, `aiopaperless`.
 | --- | --- |
 | `custom_components/paperless_ngx/` | The integration: config and options flow, coordinators, sensor, to-do and update platforms, diagnostics, `manifest.json`, `quality_scale.yaml`, `translations/` (`en.json`, `de.json`), `icons.json` and the brand images in `brand/` |
 | `custom_components/paperless_ngx/aiopaperless/` | Our async client library. It lives inside the integration so the release zip ships it |
-| `lib/aiopaperless/` | Packaging of the client as a standalone wheel (`pyproject.toml`), its README and its tests |
+| `lib/aiopaperless/` | Packaging of the client as a standalone wheel (`pyproject.toml`), its README, its tests and the type checks of its API (`type_checks/`) |
 | `tests/` | Integration tests with `pytest-homeassistant`, Syrupy snapshots in `snapshots/`, JSON fixtures in `fixtures/` |
 | `.github/workflows/` | `ci.yml` (Ruff, mypy, pylint, pytest), `validate.yml` (hassfest, Marketplace validation), `release.yml` (writes the tag version into the `manifest.json` inside `paperless_ngx.zip` and attaches the zip to the release; in the repository, `version` in `manifest.json` stays at the placeholder `0.0.0`) |
 | `hacs.json` | Marketplace metadata: minimum Home Assistant version and zip release |
@@ -43,9 +43,12 @@ APIs, dependencies or recommended patterns), propose the change, but do not make
 - It is our own implementation. Do not look at, copy or adapt code from other Paperless-ngx client
   libraries. Work from the official Paperless-ngx API documentation and the Paperless-ngx server source.
 - No Home Assistant imports, so the library can be published on PyPI later.
-- Single-object endpoints are `PaperlessClient` methods, collections are `Resource` subclasses in
+- Single-object endpoints are `PaperlessClient` methods, collections are `QueryResource` subclasses in
   `resources.py`, and every request goes through `_transport.py`. Details are in
   `lib/aiopaperless/README.md`.
+- Collections are queried with lambdas: `client.documents.where(lambda d: ...)`.
+  The fields of each model are in `fields.py` and offer only the filters and sorting the server supports for
+  them; the query logic is in `query.py`. Keep queries typed: `lib/aiopaperless/type_checks` must pass mypy.
 - Library tests run against the local mock server in `lib/aiopaperless/tests`. Integration tests mock
   `PaperlessClient`.
 
@@ -68,6 +71,7 @@ source .venv/bin/activate
 
 ruff check . && ruff format --check .
 mypy custom_components
+MYPYPATH=custom_components/paperless_ngx mypy lib/aiopaperless/type_checks
 pylint custom_components tests
 PYTHONPATH=custom_components/paperless_ngx:lib/aiopaperless/tests pylint lib/aiopaperless/tests
 
