@@ -20,7 +20,7 @@ from .aiopaperless import (
     PaperlessInactiveUserError,
     PaperlessUnsupportedVersionError,
 )
-from .const import CONF_DUE_DATE_FIELD, DOMAIN, ISSUE_DUE_DATE_FIELD_MISSING, LOGGER
+from .const import CONF_DUE_DATE_FIELD_ID, DOMAIN, ISSUE_DUE_DATE_FIELD_MISSING, LOGGER
 from .coordinator import (
     PaperlessAsnCoordinator,
     PaperlessConfigEntry,
@@ -68,7 +68,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PaperlessConfigEntry) ->
         statistics=statistics_coordinator,
         next_asn=next_asn_coordinator,
         inbox=inbox_coordinator,
-        due_date_field=await _async_due_date_field(hass, entry, api),
+        due_date_field_id=await _async_due_date_field_id(hass, entry, api),
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -89,7 +89,7 @@ def _due_date_issue_id(entry: PaperlessConfigEntry) -> str:
     return f"{ISSUE_DUE_DATE_FIELD_MISSING}_{entry.entry_id}"
 
 
-async def _async_due_date_field(
+async def _async_due_date_field_id(
     hass: HomeAssistant, entry: PaperlessConfigEntry, api: PaperlessClient
 ) -> int | None:
     """Return the ID of the selected due date field if it is still a date field.
@@ -99,7 +99,7 @@ async def _async_due_date_field(
     checked, it is kept: the documents still carry its values.
     """
     issue_id = _due_date_issue_id(entry)
-    if (field_id := entry.options.get(CONF_DUE_DATE_FIELD)) is None:
+    if (field_id := entry.options.get(CONF_DUE_DATE_FIELD_ID)) is None:
         ir.async_delete_issue(hass, DOMAIN, issue_id)
         return None
     try:

@@ -69,7 +69,7 @@
         }),
       }),
     }),
-    'due_date_field': None,
+    'due_date_field_id': None,
     'options': dict({
     }),
     'pngx_version': '2.3.0',

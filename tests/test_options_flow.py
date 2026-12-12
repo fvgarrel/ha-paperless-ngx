@@ -11,7 +11,7 @@ from custom_components.paperless_ngx.aiopaperless import (
     PaperlessForbiddenError,
     PaperlessResponseError,
 )
-from custom_components.paperless_ngx.const import CONF_DUE_DATE_FIELD, DOMAIN
+from custom_components.paperless_ngx.const import CONF_DUE_DATE_FIELD_ID, DOMAIN
 from homeassistant.config_entries import ConfigEntryState, ConfigFlowResult
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -24,13 +24,13 @@ def _choices(result: ConfigFlowResult) -> tuple[list[dict[str, str]], str]:
     """Return the options and the default of the due date field of a form."""
     schema = result["data_schema"].schema
     [key] = schema
-    assert key == CONF_DUE_DATE_FIELD
+    assert key == CONF_DUE_DATE_FIELD_ID
     config = schema[key].config
-    assert config["translation_key"] == CONF_DUE_DATE_FIELD
+    assert config["translation_key"] == CONF_DUE_DATE_FIELD_ID
     return config["options"], key.default()
 
 
-async def test_select_due_date_field(
+async def test_select_due_date_field_id(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_paperless: AsyncMock,
@@ -53,17 +53,17 @@ async def test_select_due_date_field(
     mock_paperless.custom_fields.list.assert_called_once_with()
 
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_DUE_DATE_FIELD: "1"}
+        result["flow_id"], {CONF_DUE_DATE_FIELD_ID: "1"}
     )
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert mock_config_entry.options == {CONF_DUE_DATE_FIELD: 1}
+    assert mock_config_entry.options == {CONF_DUE_DATE_FIELD_ID: 1}
     assert mock_config_entry.state is ConfigEntryState.LOADED
-    assert mock_config_entry.runtime_data.due_date_field == 1
+    assert mock_config_entry.runtime_data.due_date_field_id == 1
 
 
-@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 3}])
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD_ID: 3}])
 async def test_select_no_field(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
@@ -75,16 +75,16 @@ async def test_select_no_field(
     assert _choices(result)[1] == "3"
 
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_DUE_DATE_FIELD: "none"}
+        result["flow_id"], {CONF_DUE_DATE_FIELD_ID: "none"}
     )
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_config_entry.options == {}
-    assert mock_config_entry.runtime_data.due_date_field is None
+    assert mock_config_entry.runtime_data.due_date_field_id is None
 
 
-@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 2}])
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD_ID: 2}])
 async def test_selected_field_no_longer_available(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
@@ -97,7 +97,7 @@ async def test_selected_field_no_longer_available(
     assert _choices(result)[1] == "none"
 
 
-@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 9}])
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD_ID: 9}])
 @pytest.mark.parametrize("selection", ["none", "3"])
 async def test_selection_resolves_issue(
     hass: HomeAssistant,
@@ -112,7 +112,7 @@ async def test_selection_resolves_issue(
 
     result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
     await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_DUE_DATE_FIELD: selection}
+        result["flow_id"], {CONF_DUE_DATE_FIELD_ID: selection}
     )
     await hass.async_block_till_done()
 

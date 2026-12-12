@@ -21,9 +21,8 @@ async def async_get_config_entry_diagnostics(
     inbox = entry.runtime_data.inbox.data_or_none
     return {
         "pngx_version": entry.runtime_data.status.api.server_version,
-        # The options hold only the ID of the due date field, no names.
         "options": dict(entry.options),
-        "due_date_field": entry.runtime_data.due_date_field,
+        "due_date_field_id": entry.runtime_data.due_date_field_id,
         "data": {
             "statistics": statistics.to_dict(),
             "status": status.to_dict() if status is not None else None,

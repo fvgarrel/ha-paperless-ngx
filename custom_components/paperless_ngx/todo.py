@@ -72,7 +72,7 @@ async def async_setup_entry(
             PaperlessInboxTodoListEntity(
                 entry.runtime_data.inbox,
                 entry.runtime_data.statistics,
-                entry.runtime_data.due_date_field,
+                entry.runtime_data.due_date_field_id,
             )
         ]
     )
@@ -133,17 +133,17 @@ class PaperlessInboxTodoListEntity(
         self,
         coordinator: PaperlessInboxCoordinator,
         statistics: PaperlessStatisticCoordinator,
-        due_date_field: int | None,
+        due_date_field_id: int | None,
     ) -> None:
         """Initialize the inbox to-do list."""
         super().__init__(coordinator, INBOX_DESCRIPTION)
         self._statistics = statistics
-        self._due_date_field = due_date_field
+        self._due_date_field_id = due_date_field_id
         self._attr_supported_features = (
             TodoListEntityFeature.UPDATE_TODO_ITEM
             | TodoListEntityFeature.SET_DESCRIPTION_ON_ITEM
         )
-        if due_date_field is not None:
+        if due_date_field_id is not None:
             self._attr_supported_features |= TodoListEntityFeature.SET_DUE_DATE_ON_ITEM
         self._completed: dict[int, _Completion] = {}
         self._language: str | None = None
@@ -251,7 +251,7 @@ class PaperlessInboxTodoListEntity(
     def _due(self, document: Document) -> date | None:
         """Return the due date of a document, or None if it has none."""
         for instance in document.custom_fields:
-            if instance.field == self._due_date_field and isinstance(
+            if instance.field == self._due_date_field_id and isinstance(
                 instance.value, str
             ):
                 try:
@@ -264,15 +264,17 @@ class PaperlessInboxTodoListEntity(
         self, custom_fields: list[CustomFieldInstance], due: date | None
     ) -> list[CustomFieldInstance]:
         """Return custom fields with the due date set, or removed if it is None."""
-        assert self._due_date_field is not None
+        assert self._due_date_field_id is not None
         result = [
             instance
             for instance in custom_fields
-            if instance.field != self._due_date_field
+            if instance.field != self._due_date_field_id
         ]
         if due is not None:
             result.append(
-                CustomFieldInstance(field=self._due_date_field, value=due.isoformat())
+                CustomFieldInstance(
+                    field=self._due_date_field_id, value=due.isoformat()
+                )
             )
         return result
 
@@ -305,7 +307,8 @@ class PaperlessInboxTodoListEntity(
         complete = item.status == TodoItemStatus.COMPLETED and completion is None
         reopen = item.status == TodoItemStatus.NEEDS_ACTION and completion is not None
         # Without a due date field, the action does not accept a due date.
-        set_due = self._due_date_field is not None and item.due != self._due(document)
+        due = self._due(document)
+        set_due = self._due_date_field_id is not None and item.due != due
         if title is None and not complete and not reopen and not set_due:
             return
         if document.user_can_change is False:
@@ -326,9 +329,6 @@ class PaperlessInboxTodoListEntity(
                 # Add back the inbox tags that completing removed.
                 tags = [*current.tags, *(completion.removed_tags - set(current.tags))]
             if set_due:
-                # The value of the change is a date: due times are not
-                # supported. Paperless-ngx replaces all custom fields, so the
-                # others are sent unchanged and are checked again.
                 custom_fields = self._with_due(current.custom_fields, item.due)
         changed = await self._async_request(
             document,

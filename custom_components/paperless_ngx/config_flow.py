@@ -31,7 +31,7 @@ from .aiopaperless import (
     PaperlessInactiveUserError,
     PaperlessUnsupportedVersionError,
 )
-from .const import CONF_DUE_DATE_FIELD, DOMAIN, LOGGER
+from .const import CONF_DUE_DATE_FIELD_ID, DOMAIN, LOGGER
 from .coordinator import PaperlessConfigEntry
 
 STEP_USER_DATA_SCHEMA = probatio.Schema(
@@ -209,9 +209,9 @@ class PaperlessOptionsFlow(OptionsFlowWithReload):
             return self.async_abort(reason="entry_not_loaded")
 
         if user_input is not None:
-            field = user_input[CONF_DUE_DATE_FIELD]
+            field = user_input[CONF_DUE_DATE_FIELD_ID]
             return self.async_create_entry(
-                data={} if field == NO_FIELD else {CONF_DUE_DATE_FIELD: int(field)}
+                data={} if field == NO_FIELD else {CONF_DUE_DATE_FIELD_ID: int(field)}
             )
 
         try:
@@ -228,7 +228,7 @@ class PaperlessOptionsFlow(OptionsFlowWithReload):
             for field in fields
             if field.data_type is CustomFieldDataType.DATE
         ]
-        selected = str(entry.options.get(CONF_DUE_DATE_FIELD, NO_FIELD))
+        selected = str(entry.options.get(CONF_DUE_DATE_FIELD_ID, NO_FIELD))
         if selected not in {option["value"] for option in options}:
             # The selected field was deleted or is no date field anymore.
             selected = NO_FIELD
@@ -237,12 +237,12 @@ class PaperlessOptionsFlow(OptionsFlowWithReload):
             data_schema=probatio.Schema(
                 {
                     probatio.Required(
-                        CONF_DUE_DATE_FIELD, default=selected
+                        CONF_DUE_DATE_FIELD_ID, default=selected
                     ): SelectSelector(
                         SelectSelectorConfig(
                             options=options,
                             mode=SelectSelectorMode.DROPDOWN,
-                            translation_key=CONF_DUE_DATE_FIELD,
+                            translation_key=CONF_DUE_DATE_FIELD_ID,
                         )
                     ),
                 }

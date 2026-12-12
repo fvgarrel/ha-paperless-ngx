@@ -15,7 +15,7 @@ from custom_components.paperless_ngx.aiopaperless import (
     PaperlessResponseError,
     PaperlessUnsupportedVersionError,
 )
-from custom_components.paperless_ngx.const import CONF_DUE_DATE_FIELD, DOMAIN
+from custom_components.paperless_ngx.const import CONF_DUE_DATE_FIELD_ID, DOMAIN
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -128,8 +128,8 @@ async def test_setup_invalid_url(
 ISSUE_ID = "due_date_field_missing_0KLG00V55WEVTJ0CJHM0GADNGH"
 
 
-@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 1}])
-async def test_due_date_field(
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD_ID: 1}])
+async def test_due_date_field_id(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_paperless: AsyncMock,
@@ -138,12 +138,12 @@ async def test_due_date_field(
     """A selected date field that exists is used and raises no issue."""
     await setup_integration(hass, mock_config_entry)
 
-    assert mock_config_entry.runtime_data.due_date_field == 1
+    assert mock_config_entry.runtime_data.due_date_field_id == 1
     mock_paperless.custom_fields.list.assert_called_once_with([1])
     assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is None
 
 
-@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 1}])
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD_ID: 1}])
 @pytest.mark.parametrize(
     "fields",
     [
@@ -165,7 +165,7 @@ async def test_due_date_field_missing(
     await setup_integration(hass, mock_config_entry)
 
     assert mock_config_entry.state is ConfigEntryState.LOADED
-    assert mock_config_entry.runtime_data.due_date_field is None
+    assert mock_config_entry.runtime_data.due_date_field_id is None
     issue = issue_registry.async_get_issue(DOMAIN, ISSUE_ID)
     assert issue is not None
     assert issue.translation_key == "due_date_field_missing"
@@ -177,17 +177,17 @@ async def test_due_date_field_missing(
         CustomField(id=3, name="Paid on", data_type=CustomFieldDataType.DATE)
     ]
     hass.config_entries.async_update_entry(
-        mock_config_entry, options={CONF_DUE_DATE_FIELD: 3}
+        mock_config_entry, options={CONF_DUE_DATE_FIELD_ID: 3}
     )
     await hass.config_entries.async_reload(mock_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    assert mock_config_entry.runtime_data.due_date_field == 3
+    assert mock_config_entry.runtime_data.due_date_field_id == 3
     assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is None
 
 
-@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 1}])
-async def test_due_date_field_issue_removed_without_field(
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD_ID: 1}])
+async def test_due_date_field_id_issue_removed_without_field(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_paperless: AsyncMock,
@@ -205,8 +205,8 @@ async def test_due_date_field_issue_removed_without_field(
     assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is None
 
 
-@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 1}])
-async def test_due_date_field_not_checked(
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD_ID: 1}])
+async def test_due_date_field_id_not_checked(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_paperless: AsyncMock,
@@ -217,11 +217,11 @@ async def test_due_date_field_not_checked(
 
     await setup_integration(hass, mock_config_entry)
 
-    assert mock_config_entry.runtime_data.due_date_field == 1
+    assert mock_config_entry.runtime_data.due_date_field_id == 1
     assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is None
 
 
-@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 1}])
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD_ID: 1}])
 async def test_remove_entry_removes_issue(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,

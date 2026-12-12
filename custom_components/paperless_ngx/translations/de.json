@@ -192,17 +192,17 @@
     "step": {
       "init": {
         "data": {
-          "due_date_field": "Feld für das Fälligkeitsdatum"
+          "due_date_field_id": "Feld für das Fälligkeitsdatum"
         },
         "data_description": {
-          "due_date_field": "Benutzerdefiniertes Feld vom Typ Datum, das die Fälligkeitsdaten der Dokumente in der To-do-Liste des Posteingangs enthält. Wenn du in der Liste ein Fälligkeitsdatum änderst, ändert sich dieses Feld, und wenn du es löschst, wird das Feld vom Dokument entfernt."
+          "due_date_field_id": "Benutzerdefiniertes Feld vom Typ Datum, das die Fälligkeitsdaten der Dokumente in der To-do-Liste des Posteingangs enthält. Wenn du in der Liste ein Fälligkeitsdatum änderst, ändert sich dieses Feld, und wenn du es löschst, wird das Feld vom Dokument entfernt."
         },
         "title": "Paperless-ngx-Optionen"
       }
     }
   },
   "selector": {
-    "due_date_field": {
+    "due_date_field_id": {
       "options": {
         "none": "Kein Feld"
       }

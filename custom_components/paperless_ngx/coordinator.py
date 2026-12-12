@@ -37,17 +37,13 @@ UPDATE_INTERVAL_STATUS = timedelta(seconds=300)
 
 @dataclass
 class PaperlessData:
-    """Data for the Paperless-ngx integration.
-
-    due_date_field is the ID of the custom field with the due dates of
-    documents, or None if no field is selected or the selected one is gone.
-    """
+    """Data for the Paperless-ngx integration."""
 
     statistics: PaperlessStatisticCoordinator
     status: PaperlessStatusCoordinator
     next_asn: PaperlessAsnCoordinator
     inbox: PaperlessInboxCoordinator
-    due_date_field: int | None
+    due_date_field_id: int | None
 
 
 @dataclass(frozen=True, kw_only=True)

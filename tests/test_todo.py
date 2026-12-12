@@ -27,7 +27,7 @@ from custom_components.paperless_ngx.aiopaperless import (
     PaperlessResponseError,
     PaperlessValidationError,
 )
-from custom_components.paperless_ngx.const import CONF_DUE_DATE_FIELD
+from custom_components.paperless_ngx.const import CONF_DUE_DATE_FIELD_ID
 from custom_components.paperless_ngx.coordinator import (
     UPDATE_INTERVAL_INBOX,
     PaperlessInboxCoordinator,
@@ -54,7 +54,7 @@ from . import setup_integration
 
 ENTITY_ID = "todo.paperless_ngx_inbox"
 
-WITH_DUE_DATES = pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 1}])
+WITH_DUE_DATES = pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD_ID: 1}])
 
 
 @pytest.fixture(autouse=True)
