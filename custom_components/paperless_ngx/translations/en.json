@@ -1,4 +1,7 @@
 {
+  "common": {
+    "open_document": "Open document in Paperless-ngx"
+  },
   "config": {
     "abort": {
       "already_configured": "Service is already configured"

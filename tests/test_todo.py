@@ -123,7 +123,28 @@ async def test_todo_items_without_names(
 
     items = await _items(hass_ws_client)
     assert items[2]["description"] == (
-        "[Paperless-ngx](http://paperless.example.com/documents/1/details)"
+        "[Open document in Paperless-ngx](http://paperless.example.com/documents/1/details)"
+    )
+
+
+async def test_link_in_system_language(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """The text of the link follows the system language."""
+    await setup_integration(hass, mock_config_entry)
+
+    await hass.config.async_update(language="de")
+    await hass.async_block_till_done()
+    # Other changes of the configuration keep the translation.
+    await hass.config.async_update(location_name="Home")
+    await hass.async_block_till_done()
+
+    items = await _items(hass_ws_client)
+    assert items[0]["description"] == (
+        "[Dokument in Paperless-ngx öffnen]"
+        "(http://paperless.example.com/documents/3/details)"
     )
 
 

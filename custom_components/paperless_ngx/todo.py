@@ -12,10 +12,12 @@ from homeassistant.components.todo import (
     TodoListEntity,
     TodoListEntityFeature,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import EVENT_CORE_CONFIG_UPDATE
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
 from .aiopaperless import (
@@ -43,6 +45,9 @@ from .entity import PaperlessEntity
 PARALLEL_UPDATES = 1
 
 INBOX_DESCRIPTION = EntityDescription(key="inbox", translation_key="inbox")
+
+LINK_TEXT_KEY = f"component.{DOMAIN}.common.open_document"
+LINK_TEXT_DEFAULT = "Open document in Paperless-ngx"
 
 _MARKDOWN_SPECIAL = re.compile(r"([\\`*_\[\]<>#|~])")
 
@@ -114,6 +119,33 @@ class PaperlessInboxTodoListEntity(
         super().__init__(coordinator, INBOX_DESCRIPTION)
         self._statistics = statistics
         self._completed: dict[int, _Completion] = {}
+        self._language: str | None = None
+        self._link_text = LINK_TEXT_DEFAULT
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Translate the link in the descriptions into the system language."""
+        await super().async_added_to_hass()
+        await self._async_translate_link()
+        self.async_on_remove(
+            self.hass.bus.async_listen(
+                EVENT_CORE_CONFIG_UPDATE, self._async_core_config_updated
+            )
+        )
+
+    async def _async_core_config_updated(self, event: Event) -> None:
+        """Translate the link again when the system language changes."""
+        if self.hass.config.language != self._language:
+            await self._async_translate_link()
+            self.async_write_ha_state()
+
+    async def _async_translate_link(self) -> None:
+        """Load the text of the link in the system language."""
+        self._language = self.hass.config.language
+        translations = await async_get_translations(
+            self.hass, self._language, "common", {DOMAIN}
+        )
+        self._link_text = translations.get(LINK_TEXT_KEY, LINK_TEXT_DEFAULT)
 
     @callback
     @override
@@ -166,17 +198,12 @@ class PaperlessInboxTodoListEntity(
         )
 
     def _description(self, document: Document, data: InboxData) -> str:
-        """Return a link to a document, its correspondent and type as Markdown.
+        """Return the correspondent and type of a document and a link to it.
 
         The to-do card cuts a description after three lines, so it is kept
-        short, with the link first. It has no labels, which would not be
-        translated.
+        short: one line with the names, without labels, and one with the link.
         """
-        url = (
-            self.coordinator.api.server_url / "documents" / str(document.id) / "details"
-        )
-        link = f"[Paperless-ngx]({url})"
-        lines = [link if document.user_can_change is not False else f"{link} · 🔒"]
+        lines: list[str] = []
         if names := [
             name
             for name in (
@@ -186,6 +213,11 @@ class PaperlessInboxTodoListEntity(
             if name
         ]:
             lines.append(" · ".join(names))
+        url = (
+            self.coordinator.api.server_url / "documents" / str(document.id) / "details"
+        )
+        link = f"[{_escape(self._link_text)}]({url})"
+        lines.append(link if document.user_can_change is not False else f"🔒 {link}")
         # Two spaces before a line break keep the lines apart in Markdown.
         return "  \n".join(lines)
 
