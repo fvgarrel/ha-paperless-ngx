@@ -46,7 +46,7 @@ PARALLEL_UPDATES = 1
 INBOX_DESCRIPTION = EntityDescription(key="inbox", translation_key="inbox")
 
 LINK_TEXT_KEY = f"component.{DOMAIN}.common.open_document"
-LINK_TEXT_DEFAULT = "Open document in Paperless-ngx"
+LINK_TEXT_DEFAULT = "Open in Paperless-ngx"
 
 _MARKDOWN_SPECIAL = re.compile(r"([\\`*_\[\]<>#|~])")
 
