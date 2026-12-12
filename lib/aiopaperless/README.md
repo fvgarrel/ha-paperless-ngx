@@ -30,6 +30,10 @@ async def main() -> None:
 | `remote_version()` | `GET /api/remote_version/` |
 | `ui_settings()` | `GET /api/ui_settings/`, the only endpoint with the username (needs the permission to view UI settings) |
 | `documents.next_asn()` | `GET /api/documents/next_asn/` |
+| `documents.list(is_in_inbox=, ordering=)` | `GET /api/documents/`, all pages, only the fields of `Document` (no content) |
+| `documents.get(document_id)` | `GET /api/documents/<id>/` |
+| `documents.update(document_id, title=, tags=, remove_inbox_tags=)` | `PATCH /api/documents/<id>/`, sends only the given fields |
+| `tags.list(ids)`, `correspondents.list(ids)`, `document_types.list(ids)` | `GET /api/tags/`, `/api/correspondents/`, `/api/document_types/`, all pages, only the given IDs (`id__in`) if `ids` is given |
 
 Every request sends `Accept: application/json; version=10`, so Paperless-ngx 3.0 or newer is required.
 `initialize()` raises `PaperlessUnsupportedVersionError` for older servers.
@@ -41,6 +45,10 @@ Every request sends `Accept: application/json; version=10`, so Paperless-ngx 3.0
 - Endpoints that return a single object are methods of `PaperlessClient`, such as `statistics()`.
 - Endpoints of a collection are grouped in a resource, such as `client.documents`. A new collection
   (tags, correspondents, ...) gets its own `Resource` subclass in `resources.py`.
+- List endpoints return all pages. Pages are requested by number until `next` is `null`; the absolute
+  `next` URL is not followed, because behind a reverse proxy it can point to the wrong host or scheme.
+- The document endpoints send `fields` so the server leaves out the large `content`. Written fields are
+  added to `fields`, because the server ignores written fields that are not listed there.
 - All requests go through one internal transport (`_transport.py`). It handles the session, the token,
   the API version, timeouts and the translation of errors. `request()` takes query parameters, a JSON
   body, form data (uploads) and a timeout per request, and returns the raw body, so list, write, upload

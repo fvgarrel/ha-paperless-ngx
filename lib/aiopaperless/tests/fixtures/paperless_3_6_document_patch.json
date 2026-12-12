@@ -1,0 +1,13 @@
+{
+    "id": 1,
+    "correspondent": 1,
+    "document_type": 1,
+    "title": "Electricity bill December",
+    "tags": [
+        3
+    ],
+    "created": "2026-12-01",
+    "added": "2026-12-12T17:07:13.504692+01:00",
+    "archive_serial_number": 42,
+    "original_file_name": "strom.txt"
+}

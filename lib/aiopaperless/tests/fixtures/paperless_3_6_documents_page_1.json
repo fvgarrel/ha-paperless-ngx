@@ -1,0 +1,37 @@
+{
+    "count": 3,
+    "next": "http://localhost:8000/api/documents/?fields=id%2Ctitle%2Ctags%2Ccorrespondent%2Cdocument_type%2Ccreated%2Cadded%2Carchive_serial_number%2Coriginal_file_name%2Cuser_can_change&is_in_inbox=true&ordering=-added&page=2&page_size=2",
+    "previous": null,
+    "results": [
+        {
+            "id": 3,
+            "correspondent": null,
+            "document_type": null,
+            "title": "scan",
+            "tags": [
+                1,
+                2
+            ],
+            "created": "2026-12-12",
+            "added": "2026-12-12T17:07:15.026856+01:00",
+            "archive_serial_number": null,
+            "original_file_name": "scan.txt",
+            "user_can_change": true
+        },
+        {
+            "id": 2,
+            "correspondent": null,
+            "document_type": null,
+            "title": "Car insurance 2027",
+            "tags": [
+                1,
+                2
+            ],
+            "created": "2026-12-12",
+            "added": "2026-12-12T17:07:14.300925+01:00",
+            "archive_serial_number": null,
+            "original_file_name": "versicherung.txt",
+            "user_can_change": true
+        }
+    ]
+}

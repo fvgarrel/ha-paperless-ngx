@@ -16,8 +16,11 @@ from .exceptions import (
     PaperlessValidationError,
 )
 from .models import (
+    Correspondent,
     DatabaseStatus,
+    Document,
     DocumentFileTypeCount,
+    DocumentType,
     MigrationStatus,
     PaperlessModel,
     Profile,
@@ -27,17 +30,31 @@ from .models import (
     StorageStatus,
     SystemStatus,
     SystemTasksStatus,
+    Tag,
     UiSettings,
     UiSettingsUser,
 )
-from .resources import DocumentsResource
+from .resources import (
+    CorrespondentsResource,
+    DocumentsResource,
+    DocumentTypesResource,
+    NamedObjectsResource,
+    Resource,
+    TagsResource,
+)
 
 __all__ = [
     "API_VERSION",
+    "Correspondent",
+    "CorrespondentsResource",
     "DatabaseStatus",
+    "Document",
     "DocumentFileTypeCount",
+    "DocumentType",
+    "DocumentTypesResource",
     "DocumentsResource",
     "MigrationStatus",
+    "NamedObjectsResource",
     "PaperlessAuthenticationError",
     "PaperlessClient",
     "PaperlessConnectionError",
@@ -53,11 +70,14 @@ __all__ = [
     "PaperlessValidationError",
     "Profile",
     "RemoteVersion",
+    "Resource",
     "ServiceStatus",
     "Statistics",
     "StorageStatus",
     "SystemStatus",
     "SystemTasksStatus",
+    "Tag",
+    "TagsResource",
     "UiSettings",
     "UiSettingsUser",
 ]
