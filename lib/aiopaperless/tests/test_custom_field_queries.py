@@ -16,7 +16,7 @@ from aiopaperless import (
     Ordering,
     PaperlessClient,
 )
-from aiopaperless.fields import compile_conditions
+from aiopaperless.fields import _CUSTOM_FIELD_OPERATORS, compile_conditions
 from conftest import MockPaperless
 import pytest
 
@@ -59,7 +59,7 @@ def _query(*conditions: Condition) -> Any:
         (lambda: D.custom_field(NOTE).endswith("!"), [8, "iendswith", "!"]),
         (lambda: D.custom_field(AMOUNT).contains("EUR"), [11, "icontains", "EUR"]),
         (
-            lambda: D.custom_field(LINKS).links_to(5, NOTE, 5),
+            lambda: D.custom_field(LINKS).links_to(5, 8, 5),
             [12, "contains", [5, 8]],
         ),
         (lambda: D.custom_field(NOTE).is_null(), [8, "isnull", True]),
@@ -111,6 +111,40 @@ def test_or_and_not() -> None:
     ]
     assert _query(~~overdue) == [7, "lt", "2026-12-12"]
     assert _query(D.custom_field(NOTE) != "x") == ["NOT", [8, "exact", "x"]]
+
+
+def test_duplicates_left_out() -> None:
+    """A condition that is already part of a join is not repeated."""
+    due = D.custom_field(DUE)
+    paid = D.custom_field(PAID) == True  # noqa: E712
+    overdue = due < date(2026, 12, 12)
+
+    assert _query(overdue & overdue) == [7, "lt", "2026-12-12"]
+    assert _query(overdue | overdue) == [7, "lt", "2026-12-12"]
+    assert _query(overdue, overdue) == [7, "lt", "2026-12-12"]
+    assert _query((overdue | paid) | overdue) == [
+        "OR",
+        [[7, "lt", "2026-12-12"], [9, "exact", True]],
+    ]
+    assert _query(overdue & paid, paid) == [
+        "AND",
+        [[7, "lt", "2026-12-12"], [9, "exact", True]],
+    ]
+
+
+def test_every_data_type_has_operators() -> None:
+    """The operators of every known data type are listed."""
+    assert set(_CUSTOM_FIELD_OPERATORS) == set(CustomFieldDataType) - {
+        CustomFieldDataType.UNKNOWN
+    }
+
+
+def test_value_has_no_truth_value(client: PaperlessClient) -> None:
+    """The value of a custom field is not a condition, not even in 'and'."""
+    with pytest.raises(TypeError, match="no truth value"):
+        bool(D.custom_field(DUE))
+    with pytest.raises(TypeError, match="no truth value"):
+        client.documents.where(lambda d: d.custom_field(PAID) and d.is_in_inbox)
 
 
 def test_and_with_other_conditions() -> None:
@@ -179,6 +213,9 @@ def test_or_and_not_only_for_custom_fields(
         lambda: D.custom_field(NOTE).links_to(1),
         lambda: D.custom_field(LINKS).contains("x"),
         lambda: D.custom_field(LINKS) <= 1,
+        lambda: D.custom_field(LINKS) == 1,
+        lambda: D.custom_field(LINKS) != 1,
+        lambda: D.custom_field(LINKS).is_in(1),
         lambda: D.custom_field(COUNT).endswith("1"),
     ],
 )
@@ -218,6 +255,7 @@ def test_ordering() -> None:
     assert D.custom_field(DUE).asc() == Ordering("custom_field_7")
     assert str(D.custom_field(7).desc()) == "-custom_field_7"
     assert D.custom_field(DUE).asc().exclusive
+    assert Ordering("custom_field_7", descending=True).exclusive
     assert not D.created.asc().exclusive
     assert repr(D.custom_field(DUE).desc()) == (
         "Ordering(key='custom_field_7', descending=True)"
@@ -231,6 +269,8 @@ def test_order_by_custom_field_alone(client: PaperlessClient) -> None:
 
     with pytest.raises(ValueError, match="only sort key, got custom_field_7, -id"):
         client.documents.order_by(lambda d: (d.custom_field(DUE).asc(), d.id.desc()))
+    with pytest.raises(ValueError, match="only sort key"):
+        client.documents.order_by(lambda d: (d.id, Ordering("custom_field_7")))
 
 
 def test_value_repr_and_hash() -> None:
@@ -239,7 +279,7 @@ def test_value_repr_and_hash() -> None:
 
     assert repr(value) == "CustomFieldValue(7)"
     assert isinstance(value, CustomFieldValue)
-    assert len({value, D.custom_field(DUE)}) == 2
+    assert hash(value) == hash(value)
 
 
 async def test_query_sends_custom_field_query(

@@ -106,7 +106,7 @@ example a `Tag`.
 
 `d.custom_field(field)` takes a `CustomField` or its ID and returns its value on a document. Conditions on it
 become one `custom_field_query`, which Paperless-ngx evaluates with AND, OR and NOT, so unlike other
-conditions they can be joined with `|` and negated with `~`:
+conditions they can be joined with `|`, and negated with `~`:
 
 ```python
 if due := await client.custom_fields.where(lambda f: f.name.equals("Due")).first():
@@ -122,27 +122,31 @@ if due := await client.custom_fields.where(lambda f: f.name.equals("Due")).first
 
 | Condition | Custom field query |
 | --- | --- |
-| `d.custom_field(f) == value`, `!= value` | `[id, "exact", value]`, `["NOT", [id, "exact", value]]` |
+| `d.custom_field(f) == value`, `!= value` (texts with case) | `[id, "exact", value]`, `["NOT", [id, "exact", value]]` |
 | `>`, `>=`, `<`, `<=` | `[id, "gt", value]` and so on (dates, numbers, monetary amounts) |
-| `.is_in(a, b)` | `[id, "in", [a, b]]`, for example select options by ID or label |
+| `.is_in(a, b)` | `[id, "in", [a, b]]`, for example select options by ID or label (not for document links) |
 | `.contains("x")`, `.startswith("x")`, `.endswith("x")` (case-insensitive) | `[id, "icontains", "x"]` and so on (texts, URLs, monetary values) |
 | `.links_to(document, ...)` | `[id, "contains", [ids]]` (document links that contain all documents) |
 | `.is_null()`, `.is_not_null()` | `[id, "isnull", true]`, `false`: the field is on the document without or with a value |
 | `.exists()`, `~...exists()` | `[id, "exists", true]`, `["NOT", ...]`: the field is or is not on the document |
 | `a \| b`, `a & b`, `~a` | `["OR", [a, b]]`, `["AND", [a, b]]`, `["NOT", a]` |
 
-- Dates are sent as ISO dates; a `datetime` raises `TypeError`. Paperless-ngx 3.6 also takes texts such as
-  `"today"` or `"in 30 days"` for dates.
+- Dates are sent as ISO dates; a `datetime` raises `TypeError`. Since Paperless-ngx 3.4 the server also takes
+  texts such as `"today"` or `"in 30 days"` for dates.
 - With a `CustomField`, the operators are checked against its data type, and those the server does not support
-  for it raise `TypeError`, for example `contains()` on a date. With an ID, the server checks them and rejects
-  wrong values with `PaperlessValidationError`.
-- A condition on a value never matches documents without the field; `~` and `!=` include them.
+  for it raise `TypeError`, for example `contains()` on a date. With an ID, the server checks them. The server
+  always checks the values and rejects wrong ones with `PaperlessValidationError`.
+- A condition on a value matches neither documents without the field nor documents with the field but without
+  a value; `~` and `!=` match both.
 - `&` of two such conditions gives another one, so it can be joined with `|`; `&` with other conditions gives a
   normal condition. Several `where()` calls with custom field conditions are joined with AND. The server
   allows up to 20 conditions and 10 levels of nesting per query.
 - `order_by(lambda d: d.custom_field(f).asc())` or `.desc()` sorts by the value (`ordering=custom_field_<id>`).
-  Documents without the field come last in both directions. Paperless-ngx sorts by a custom field only as the
-  only sort key, so a tuple with another key raises `ValueError`.
+  Documents without the field come last in both directions; documents with the field but without a value sort
+  as the database sorts empty values. Paperless-ngx sorts by a custom field only as the only sort key, so a
+  tuple with another key raises `ValueError`. Without a second key, documents with the same value have no fixed
+  order, so with more than 10,000 matches the IDs fetched page by page can miss some of them; narrow such
+  queries down with a condition.
 
 Document queries also have the full-text search of Paperless-ngx: `search(text)` (`text`),
 `search_title(text)` (`title_search`) and `more_like(document)` (`more_like_id`). The server allows only one

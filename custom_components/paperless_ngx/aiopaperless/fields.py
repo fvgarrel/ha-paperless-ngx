@@ -18,6 +18,7 @@ from .models import (
     Correspondent,
     CustomField,
     CustomFieldDataType,
+    Document,
     DocumentType,
     HasId,
     JsonValue,
@@ -37,6 +38,8 @@ type _Merge = Literal["single", "all", "any", "once", "lower", "upper", "query"]
 
 # Query parameter of conditions on the values of custom fields.
 CUSTOM_FIELD_QUERY: Final = "custom_field_query"
+# Prefix of the sort keys of custom field values, followed by the field ID.
+CUSTOM_FIELD_ORDERING_PREFIX: Final = "custom_field_"
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,10 +60,9 @@ class Condition:
     """A filter of a query, built by the fields passed to where().
 
     Combine conditions with ``&``; several calls of where() do the same.
-    Paperless-ngx has no OR between filters, so there is no ``|``; only
-    conditions on the values of custom fields (CustomFieldCondition) have
-    ``|`` and ``~``. A condition has no truth value, so ``and`` and ``or``
-    raise TypeError.
+    Paperless-ngx has no OR between filters, so there is no ``|``, except
+    for conditions on the values of custom fields (CustomFieldCondition).
+    A condition has no truth value, so ``and`` and ``or`` raise TypeError.
     """
 
     __slots__ = ("_filters",)
@@ -146,15 +148,19 @@ def _merge(old: Filter, new: Filter) -> Filter:
 
 @dataclass(frozen=True, slots=True)
 class Ordering:
-    """A sort key of a query, built by asc() or desc() of a field.
-
-    exclusive marks a key that Paperless-ngx can only sort by alone, such
-    as the value of a custom field.
-    """
+    """A sort key of a query, built by asc() or desc() of a field."""
 
     key: str
     descending: bool = False
-    exclusive: bool = field(default=False, compare=False, repr=False)
+
+    @property
+    def exclusive(self) -> bool:
+        """Return whether Paperless-ngx can sort by the key only alone.
+
+        That is the value of a custom field, which the server recognizes by
+        the prefix of its key.
+        """
+        return self.key.startswith(CUSTOM_FIELD_ORDERING_PREFIX)
 
     @override
     def __str__(self) -> str:
@@ -617,7 +623,8 @@ _CUSTOM_FIELD_OPERATORS: Final[Mapping[CustomFieldDataType, frozenset[str]]] = {
     CustomFieldDataType.INTEGER: _BASIC | _ARITHMETIC,
     CustomFieldDataType.FLOAT: _BASIC | _ARITHMETIC,
     CustomFieldDataType.MONETARY: _BASIC | _TEXT | _ARITHMETIC,
-    CustomFieldDataType.DOCUMENT_LINK: _BASIC | {"contains"},
+    # exact and in take lists of document IDs, which conditions cannot build.
+    CustomFieldDataType.DOCUMENT_LINK: frozenset({"isnull", "exists", "contains"}),
     CustomFieldDataType.SELECT: _BASIC,
 }
 
@@ -639,14 +646,20 @@ def _is_logical(expression: _Expression, operator: str) -> bool:
 
 
 def _combine(operator: str, *expressions: _Expression) -> _Expression:
-    """Join custom field queries with AND or OR, without nesting the same."""
+    """Join custom field queries with AND or OR.
+
+    Joins of the same operator are not nested, and a query that is already
+    part of the join is left out, since the server limits the number of
+    conditions.
+    """
     parts: list[_Expression] = []
     for expression in expressions:
-        if _is_logical(expression, operator):
-            parts.extend(expression[1])
-        else:
-            parts.append(expression)
-    return [operator, parts]
+        for part in (
+            expression[1] if _is_logical(expression, operator) else [expression]
+        ):
+            if part not in parts:
+                parts.append(part)
+    return parts[0] if len(parts) == 1 else [operator, parts]
 
 
 def _query_value(value: object) -> JsonValue:
@@ -718,10 +731,11 @@ class CustomFieldValue:
 
     With a CustomField, the operators are checked against its data type,
     and those Paperless-ngx does not support for it raise TypeError. With
-    an ID, the server checks them. Values of the wrong type are rejected by
-    the server; texts also work for dates, such as "today" since
-    Paperless-ngx 3.6. A condition on a value never matches documents
-    without the field, and only ``~`` and ``!=`` include them.
+    an ID, the server checks them. The server also checks the values and
+    rejects those of the wrong type; texts also work for dates, such as
+    "today" since Paperless-ngx 3.4. A condition on a value matches neither
+    documents without the field nor documents with the field but without a
+    value; ``~`` and ``!=`` match both.
     """
 
     __slots__ = ("_data_type", "_id")
@@ -750,15 +764,23 @@ class CustomFieldValue:
 
     @override
     def __eq__(self, other: CustomFieldQueryValue) -> CustomFieldCondition:  # type: ignore[override]
-        """Match documents whose value of the field is the value."""
+        """Match documents whose value of the field is the value.
+
+        Unlike equals() of other text fields, texts are compared with case.
+        """
         return self._condition("exact", _query_value(other))
 
     @override
     def __ne__(self, other: CustomFieldQueryValue) -> CustomFieldCondition:  # type: ignore[override]
-        """Match documents with another value of the field, or without it."""
+        """Match documents with another value, without a value or without the field."""
         return ~self.__eq__(other)
 
     __hash__ = object.__hash__
+
+    def __bool__(self) -> NoReturn:  # pylint: disable=invalid-bool-returned
+        """Reject the use as a boolean, for example in ``a and b``."""
+        msg = "The value of a custom field has no truth value; build a condition"
+        raise TypeError(msg)
 
     def __gt__(self, other: CustomFieldQueryValue) -> CustomFieldCondition:
         """Match values greater than the value, or dates after the date."""
@@ -798,7 +820,7 @@ class CustomFieldValue:
         """Match texts that end with the text, case-insensitively."""
         return self._condition("iendswith", _text_value(text))
 
-    def links_to(self, *documents: int | HasId) -> CustomFieldCondition:
+    def links_to(self, *documents: int | Document) -> CustomFieldCondition:
         """Match document links that contain all of the documents.
 
         Raises ValueError without documents.
@@ -826,14 +848,15 @@ class CustomFieldValue:
     def asc(self) -> Ordering:
         """Sort by the value in ascending order.
 
-        Documents without the field come last. Paperless-ngx sorts by a
-        custom field only as the only sort key.
+        Documents without the field come last. Documents with the field but
+        without a value sort as the database sorts empty values. Paperless-ngx
+        sorts by a custom field only as the only sort key.
         """
-        return Ordering(f"custom_field_{self._id}", exclusive=True)
+        return Ordering(f"{CUSTOM_FIELD_ORDERING_PREFIX}{self._id}")
 
     def desc(self) -> Ordering:
         """Sort by the value in descending order; see asc()."""
-        return Ordering(f"custom_field_{self._id}", descending=True, exclusive=True)
+        return Ordering(f"{CUSTOM_FIELD_ORDERING_PREFIX}{self._id}", descending=True)
 
     @override
     def __repr__(self) -> str:

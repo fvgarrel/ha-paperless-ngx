@@ -17,6 +17,7 @@ from aiopaperless import (
     DocumentFields,
     Ordering,
     PaperlessClient,
+    Tag,
 )
 
 
@@ -45,13 +46,19 @@ async def check_custom_field_conditions(
     assert_type(await documents.to_list(), list[Document])
 
 
-def check_custom_field_errors(due: CustomField) -> None:
+def check_custom_field_errors(
+    client: PaperlessClient, due: CustomField, tag: Tag
+) -> None:
     """| and ~ of other conditions and wrong values do not type check."""
     d = DocumentFields()
     overdue = d.custom_field(due) < date(2026, 12, 12)
     _ = overdue | d.is_in_inbox  # type: ignore[operator]
     _ = (d.correspondent == 1) | overdue  # type: ignore[operator]
     _ = ~(d.correspondent == 1)  # type: ignore[operator]
+    _ = ~(overdue & d.is_in_inbox)  # type: ignore[operator]
+    _ = (overdue & d.is_in_inbox) | overdue  # type: ignore[operator]
+    _ = d.custom_field(due).links_to(tag)  # type: ignore[arg-type]
+    client.documents.where(lambda d: d.custom_field(due) == None)  # type: ignore[arg-type,return-value]  # noqa: E711
     _ = d.custom_field(due) < [1]  # type: ignore[operator]
     _ = d.custom_field(due).contains(1)  # type: ignore[arg-type]
     _ = d.custom_field("Due")  # type: ignore[arg-type]
