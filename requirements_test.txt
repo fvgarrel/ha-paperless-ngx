@@ -3,4 +3,4 @@ pytest-homeassistant==2026.12.2
 pytest-cov==7.1.0
 ruff==0.17.6
 mypy==2.4.1
-pypaperless==5.2.3
+pypaperless==6.0.4
