@@ -46,7 +46,7 @@ APIs, dependencies or recommended patterns), propose the change, but do not make
 - Single-object endpoints are `PaperlessClient` methods, collections are `QueryResource` subclasses in
   `resources.py`, and every request goes through `_transport.py`. Details are in
   `lib/aiopaperless/README.md`.
-- Collections are queried with lambdas, like Entity Framework Core: `client.documents.where(lambda d: ...)`.
+- Collections are queried with lambdas: `client.documents.where(lambda d: ...)`.
   The fields of each model are in `fields.py` and offer only the filters and sorting the server supports for
   them; the query logic is in `query.py`. Keep queries typed: `lib/aiopaperless/type_checks` must pass mypy.
 - Library tests run against the local mock server in `lib/aiopaperless/tests`. Integration tests mock
