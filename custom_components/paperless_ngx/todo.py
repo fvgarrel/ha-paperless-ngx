@@ -166,27 +166,26 @@ class PaperlessInboxTodoListEntity(
         )
 
     def _description(self, document: Document, data: InboxData) -> str:
-        """Return the metadata of a document and a link to it as Markdown."""
-        lines: list[str] = []
-        if name := _name(data.correspondent_names, document.correspondent):
-            lines.append(f"**Correspondent:** {name}")
-        if name := _name(data.document_type_names, document.document_type):
-            lines.append(f"**Document type:** {name}")
-        lines.append(f"**Created:** {document.created.isoformat()}")
-        if tags := [
-            name
-            for tag in document.tags
-            if tag not in data.inbox_tags and (name := _name(data.tag_names, tag))
-        ]:
-            lines.append(f"**Tags:** {', '.join(tags)}")
-        if document.archive_serial_number is not None:
-            lines.append(f"**ASN:** {document.archive_serial_number}")
-        if document.user_can_change is False:
-            lines.append("**Read only**")
+        """Return a link to a document, its correspondent and type as Markdown.
+
+        The to-do card cuts a description after three lines, so it is kept
+        short, with the link first. It has no labels, which would not be
+        translated.
+        """
         url = (
             self.coordinator.api.server_url / "documents" / str(document.id) / "details"
         )
-        lines.append(f"[Open in Paperless-ngx]({url})")
+        link = f"[Paperless-ngx]({url})"
+        lines = [link if document.user_can_change is not False else f"{link} · 🔒"]
+        if names := [
+            name
+            for name in (
+                _name(data.correspondent_names, document.correspondent),
+                _name(data.document_type_names, document.document_type),
+            )
+            if name
+        ]:
+            lines.append(" · ".join(names))
         # Two spaces before a line break keep the lines apart in Markdown.
         return "  \n".join(lines)
 

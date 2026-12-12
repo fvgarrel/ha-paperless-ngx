@@ -20,8 +20,6 @@ from custom_components.paperless_ngx.aiopaperless import (
     RemoteVersion,
     Statistics,
     SystemStatus,
-    Tag,
-    TagsResource,
     UiSettings,
 )
 from custom_components.paperless_ngx.const import DOMAIN
@@ -111,10 +109,6 @@ def mock_paperless(
             Document.from_dict(item) for item in mock_inbox_data["documents"]
         ]
         paperless.documents.update.side_effect = _update_document(mock_inbox_data)
-        paperless.tags = create_autospec(TagsResource, instance=True)
-        paperless.tags.list.return_value = [
-            Tag.from_dict(item) for item in mock_inbox_data["tags"]
-        ]
         paperless.correspondents = create_autospec(
             CorrespondentsResource, instance=True
         )

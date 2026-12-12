@@ -31,7 +31,6 @@ async def async_get_config_entry_diagnostics(
                         document.user_can_change is False
                         for document in inbox.documents
                     ),
-                    "inbox_tags": len(inbox.inbox_tags),
                 }
                 if inbox is not None
                 else None

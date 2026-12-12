@@ -53,8 +53,6 @@ class InboxData:
     """
 
     documents: list[Document]
-    tag_names: dict[int, str]
-    inbox_tags: set[int]
     correspondent_names: dict[int, str]
     document_type_names: dict[int, str]
 
@@ -215,10 +213,7 @@ class PaperlessInboxCoordinator(PaperlessCoordinator[InboxData]):
         documents = await self.api.documents.list(
             is_in_inbox=True, ordering=("-added", "-id")
         )
-        tags, correspondents, document_types = await asyncio.gather(
-            _visible_objects(
-                self.api.tags, (tag for doc in documents for tag in doc.tags)
-            ),
+        correspondents, document_types = await asyncio.gather(
             _visible_objects(
                 self.api.correspondents, (doc.correspondent for doc in documents)
             ),
@@ -228,8 +223,6 @@ class PaperlessInboxCoordinator(PaperlessCoordinator[InboxData]):
         )
         return InboxData(
             documents=documents,
-            tag_names={tag.id: tag.name for tag in tags},
-            inbox_tags={tag.id for tag in tags if tag.is_inbox_tag},
             correspondent_names={item.id: item.name for item in correspondents},
             document_type_names={item.id: item.name for item in document_types},
         )
@@ -240,8 +233,8 @@ async def _visible_objects[ModelT: PaperlessModel](
 ) -> list[ModelT]:
     """Return the objects with the given IDs that the user may see.
 
-    A user may see documents without the permission to view tags,
-    correspondents or document types; the names are left out then.
+    A user may see documents without the permission to view correspondents
+    or document types; the names are left out then.
     """
     try:
         return await resource.list(item for item in ids if item is not None)

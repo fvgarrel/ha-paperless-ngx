@@ -4,7 +4,6 @@
     'data': dict({
       'inbox': dict({
         'documents': 3,
-        'inbox_tags': 2,
         'read_only_documents': 1,
       }),
       'statistics': dict({

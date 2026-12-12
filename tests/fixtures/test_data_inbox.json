@@ -44,5 +44,5 @@
     { "id": 4, "name": "Insurance *2027*", "is_inbox_tag": false }
   ],
   "correspondents": [{ "id": 1, "name": "Stadtwerke" }],
-  "document_types": [{ "id": 1, "name": "Bill" }]
+  "document_types": [{ "id": 1, "name": "Bill *2026*" }]
 }

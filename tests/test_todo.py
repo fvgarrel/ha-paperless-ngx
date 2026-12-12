@@ -105,8 +105,6 @@ async def test_todo_items(
     mock_paperless.documents.list.assert_called_once_with(
         is_in_inbox=True, ordering=("-added", "-id")
     )
-    [tag_ids] = mock_paperless.tags.list.call_args.args
-    assert sorted(tag_ids) == [1, 1, 1, 2, 3, 4]
     [correspondent_ids] = mock_paperless.correspondents.list.call_args.args
     assert sorted(correspondent_ids) == [1, 7]
 
@@ -118,7 +116,6 @@ async def test_todo_items_without_names(
     hass_ws_client: WebSocketGenerator,
 ) -> None:
     """Names the user may not see are left out of the descriptions."""
-    mock_paperless.tags.list.side_effect = PaperlessForbiddenError
     mock_paperless.correspondents.list.side_effect = PaperlessForbiddenError
     mock_paperless.document_types.list.side_effect = PaperlessForbiddenError
 
@@ -126,9 +123,7 @@ async def test_todo_items_without_names(
 
     items = await _items(hass_ws_client)
     assert items[2]["description"] == (
-        "**Created:** 2026-12-01  \n"
-        "**ASN:** 42  \n"
-        "[Open in Paperless-ngx](http://paperless.example.com/documents/1/details)"
+        "[Paperless-ngx](http://paperless.example.com/documents/1/details)"
     )
 
 
