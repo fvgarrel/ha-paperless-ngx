@@ -1,0 +1,82 @@
+# Agent instructions
+
+Custom integration `paperless_ngx` for Home Assistant, distributed through the Home Assistant
+Marketplace (HACS repository format). It continues the `paperless_ngx` integration of Home Assistant
+Core and ships its own client for the Paperless-ngx REST API, `aiopaperless`.
+
+## Repository structure
+
+| Path | Content |
+| --- | --- |
+| `custom_components/paperless_ngx/` | The integration: config flow, coordinators, sensor and update platforms, diagnostics, `manifest.json`, `quality_scale.yaml`, `translations/en.json`, `icons.json` and the brand images in `brand/` |
+| `custom_components/paperless_ngx/aiopaperless/` | Our async client library. It lives inside the integration so the release zip ships it |
+| `lib/aiopaperless/` | Packaging of the client as a standalone wheel (`pyproject.toml`), its README and its tests |
+| `tests/` | Integration tests with `pytest-homeassistant`, Syrupy snapshots in `snapshots/`, JSON fixtures in `fixtures/` |
+| `.github/workflows/` | `ci.yml` (Ruff, mypy, pylint, pytest), `validate.yml` (hassfest, Marketplace validation), `release.yml` (writes the tag version into `manifest.json` and attaches `paperless_ngx.zip` to the release) |
+| `hacs.json` | Marketplace metadata: minimum Home Assistant version and zip release |
+| `pyproject.toml` | Ruff, pylint and mypy configuration taken from Home Assistant Core, pytest and coverage settings |
+| `requirements_test.txt` | Pinned Home Assistant and tool versions used by CI |
+
+## Home Assistant standards
+
+Always follow the Home Assistant developer documentation, guidelines and Integration Quality Scale:
+
+- Integrations: https://contributors.home-assistant.io/core/integrations/
+- Quality Scale: https://contributors.home-assistant.io/core/quality-scale/
+- Tests: https://contributors.home-assistant.io/core/development/tests/
+
+The integration is on the Platinum tier. Update `quality_scale.yaml` when a change affects a rule.
+
+If something in this repository is outdated compared with the current documentation (new features,
+APIs, dependencies or recommended patterns), propose the change, but do not make it unless asked.
+
+## Compatibility
+
+- Users switch from the Core integration to this one and must keep their entities. Keep the domain,
+  unique IDs (`<entry_id>_<entity description key>`), entity translation keys, device identifiers and
+  the config entry format stable. A change to the config entry data needs a new entry version and a
+  migration.
+- Only Paperless-ngx 3.0 or newer (API version 10) is supported. Do not add code for older versions.
+
+## aiopaperless
+
+- It is our own implementation. Do not look at, copy or adapt code from other Paperless-ngx client
+  libraries. Work from the official Paperless-ngx API documentation and the Paperless-ngx server source.
+- No Home Assistant imports, so the library can be published on PyPI later.
+- Single-object endpoints are `PaperlessClient` methods, collections are `Resource` subclasses in
+  `resources.py`, and every request goes through `_transport.py`. Details are in
+  `lib/aiopaperless/README.md`.
+- Library tests run against the local mock server in `lib/aiopaperless/tests`. Integration tests mock
+  `PaperlessClient`.
+
+## Git and GitHub
+
+- Write everything in the repository in English: code, comments, commit messages, PR titles and
+  descriptions, review comments.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/),
+  for example `feat: add tag sensor` or `ci: bump ruff`.
+- PR titles describe the change briefly.
+
+## Running checks locally
+
+CI uses Python 3.14 and the versions pinned in `requirements_test.txt`:
+
+```shell
+uv venv -p 3.14 .venv
+uv pip install -p .venv -r requirements_test.txt
+source .venv/bin/activate
+
+ruff check . && ruff format --check .
+mypy custom_components
+pylint custom_components tests
+PYTHONPATH=custom_components/paperless_ngx:lib/aiopaperless/tests pylint lib/aiopaperless/tests
+
+# The 95 % coverage minimum applies to both runs combined.
+pytest -c lib/aiopaperless/pyproject.toml lib/aiopaperless/tests --cov --cov-report= --cov-fail-under=0
+pytest --cov --cov-append
+```
+
+- Update snapshots with `pytest --snapshot-update` and review the diff.
+- There is no `strings.json`: edit `translations/en.json` directly.
+- hassfest and the Marketplace validation only run in CI. The Marketplace validation is skipped while
+  the repository is private.
