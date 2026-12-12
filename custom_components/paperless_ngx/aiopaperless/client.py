@@ -15,7 +15,12 @@ from .const import (
 )
 from .exceptions import PaperlessUnsupportedVersionError
 from .models import Profile, RemoteVersion, Statistics, SystemStatus, UiSettings
-from .resources import DocumentsResource
+from .resources import (
+    CorrespondentsResource,
+    DocumentsResource,
+    DocumentTypesResource,
+    TagsResource,
+)
 
 
 def _api_url(url: str | URL) -> URL:
@@ -67,6 +72,9 @@ class PaperlessClient:
             _api_url(url), token, session=session, timeout=timeout
         )
         self._documents = DocumentsResource(self._transport)
+        self._tags = TagsResource(self._transport)
+        self._correspondents = CorrespondentsResource(self._transport)
+        self._document_types = DocumentTypesResource(self._transport)
         self._api_version: int | None = None
         self._server_version: str | None = None
         self._profile: Profile | None = None
@@ -105,6 +113,21 @@ class PaperlessClient:
     def documents(self) -> DocumentsResource:
         """Return the endpoints below /api/documents/."""
         return self._documents
+
+    @property
+    def tags(self) -> TagsResource:
+        """Return the endpoints below /api/tags/."""
+        return self._tags
+
+    @property
+    def correspondents(self) -> CorrespondentsResource:
+        """Return the endpoints below /api/correspondents/."""
+        return self._correspondents
+
+    @property
+    def document_types(self) -> DocumentTypesResource:
+        """Return the endpoints below /api/document_types/."""
+        return self._document_types
 
     async def initialize(self) -> None:
         """Check connection, credentials and the API version of the server.

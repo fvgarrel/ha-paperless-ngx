@@ -2,6 +2,10 @@
 # name: test_config_entry_diagnostics
   dict({
     'data': dict({
+      'inbox': dict({
+        'documents': 3,
+        'read_only_documents': 1,
+      }),
       'statistics': dict({
         'character_count': 99999,
         'correspondent_count': 99,

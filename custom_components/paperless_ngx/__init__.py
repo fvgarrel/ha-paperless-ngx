@@ -23,11 +23,12 @@ from .coordinator import (
     PaperlessAsnCoordinator,
     PaperlessConfigEntry,
     PaperlessData,
+    PaperlessInboxCoordinator,
     PaperlessStatisticCoordinator,
     PaperlessStatusCoordinator,
 )
 
-PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.UPDATE]
+PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.TODO, Platform.UPDATE]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PaperlessConfigEntry) -> None:
@@ -38,6 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PaperlessConfigEntry) ->
     statistics_coordinator = PaperlessStatisticCoordinator(hass, entry, api)
     status_coordinator = PaperlessStatusCoordinator(hass, entry, api)
     next_asn_coordinator = PaperlessAsnCoordinator(hass, entry, api)
+    inbox_coordinator = PaperlessInboxCoordinator(hass, entry, api)
 
     await statistics_coordinator.async_config_entry_first_refresh()
 
@@ -53,10 +55,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: PaperlessConfigEntry) ->
     except ConfigEntryNotReady as err:
         LOGGER.warning("Could not initialize next ASN coordinator: %s", err)
 
+    try:
+        await inbox_coordinator.async_config_entry_first_refresh()
+    except ConfigEntryNotReady as err:
+        # The user may lack the permission to view documents.
+        LOGGER.warning("Could not initialize inbox coordinator: %s", err)
+
     entry.runtime_data = PaperlessData(
         status=status_coordinator,
         statistics=statistics_coordinator,
         next_asn=next_asn_coordinator,
+        inbox=inbox_coordinator,
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

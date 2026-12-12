@@ -1,6 +1,8 @@
 """Paperless-ngx Status coordinator."""
 
 from abc import abstractmethod
+import asyncio
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import override
@@ -11,12 +13,15 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .aiopaperless import (
+    Document,
+    NamedObjectsResource,
     PaperlessAuthenticationError,
     PaperlessClient,
     PaperlessConnectionError,
     PaperlessError,
     PaperlessForbiddenError,
     PaperlessInactiveUserError,
+    PaperlessModel,
     Statistics,
     SystemStatus,
 )
@@ -24,6 +29,7 @@ from .const import DOMAIN, LOGGER
 
 type PaperlessConfigEntry = ConfigEntry[PaperlessData]
 
+UPDATE_INTERVAL_INBOX = timedelta(seconds=60)
 UPDATE_INTERVAL_NEXT_ASN = timedelta(seconds=60)
 UPDATE_INTERVAL_STATISTICS = timedelta(seconds=120)
 UPDATE_INTERVAL_STATUS = timedelta(seconds=300)
@@ -36,6 +42,19 @@ class PaperlessData:
     statistics: PaperlessStatisticCoordinator
     status: PaperlessStatusCoordinator
     next_asn: PaperlessAsnCoordinator
+    inbox: PaperlessInboxCoordinator
+
+
+@dataclass(frozen=True, kw_only=True)
+class InboxData:
+    """Documents in the inbox, newest first, and the names they refer to.
+
+    The name mappings only hold the objects the user may see.
+    """
+
+    documents: list[Document]
+    correspondent_names: dict[int, str]
+    document_type_names: dict[int, str]
 
 
 class PaperlessCoordinator[DataT](DataUpdateCoordinator[DataT]):
@@ -168,3 +187,56 @@ class PaperlessAsnCoordinator(PaperlessCoordinator[int]):
     async def _async_update_data_internal(self) -> int:
         """Fetch the next archive serial number from the API."""
         return await self.api.documents.next_asn()
+
+
+class PaperlessInboxCoordinator(PaperlessCoordinator[InboxData]):
+    """Coordinator to manage the documents in the inbox."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: PaperlessConfigEntry,
+        api: PaperlessClient,
+    ) -> None:
+        """Initialize Paperless-ngx inbox coordinator."""
+        super().__init__(
+            hass,
+            entry,
+            api,
+            name="Inbox Coordinator",
+            update_interval=UPDATE_INTERVAL_INBOX,
+        )
+
+    @override
+    async def _async_update_data_internal(self) -> InboxData:
+        """Fetch the documents in the inbox and the names of their objects."""
+        documents = await self.api.documents.list(
+            is_in_inbox=True, ordering=("-added", "-id")
+        )
+        correspondents, document_types = await asyncio.gather(
+            _visible_objects(
+                self.api.correspondents, (doc.correspondent for doc in documents)
+            ),
+            _visible_objects(
+                self.api.document_types, (doc.document_type for doc in documents)
+            ),
+        )
+        return InboxData(
+            documents=documents,
+            correspondent_names={item.id: item.name for item in correspondents},
+            document_type_names={item.id: item.name for item in document_types},
+        )
+
+
+async def _visible_objects[ModelT: PaperlessModel](
+    resource: NamedObjectsResource[ModelT], ids: Iterable[int | None]
+) -> list[ModelT]:
+    """Return the objects with the given IDs that the user may see.
+
+    A user may see documents without the permission to view correspondents
+    or document types; the names are left out then.
+    """
+    try:
+        return await resource.list(item for item in ids if item is not None)
+    except PaperlessForbiddenError:
+        return []

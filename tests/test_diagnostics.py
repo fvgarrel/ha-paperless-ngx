@@ -44,3 +44,20 @@ async def test_config_entry_diagnostics_without_status(
 
     assert diagnostics["data"]["status"] is None
     assert diagnostics["data"]["statistics"]["documents_total"] == 999
+
+
+async def test_config_entry_diagnostics_without_inbox(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mock_paperless: AsyncMock,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test diagnostics when the user may not view documents."""
+    mock_paperless.documents.list.side_effect = PaperlessForbiddenError
+    await setup_integration(hass, mock_config_entry)
+
+    diagnostics = await get_diagnostics_for_config_entry(
+        hass, hass_client, mock_config_entry
+    )
+
+    assert diagnostics["data"]["inbox"] is None

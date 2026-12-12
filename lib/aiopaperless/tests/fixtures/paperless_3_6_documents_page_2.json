@@ -1,0 +1,23 @@
+{
+    "count": 3,
+    "next": null,
+    "previous": "http://localhost:8000/api/documents/?fields=id%2Ctitle%2Ctags%2Ccorrespondent%2Cdocument_type%2Ccreated%2Cadded%2Carchive_serial_number%2Coriginal_file_name%2Cuser_can_change&is_in_inbox=true&ordering=-added&page_size=2",
+    "results": [
+        {
+            "id": 1,
+            "correspondent": 1,
+            "document_type": 1,
+            "title": "Electricity bill December",
+            "tags": [
+                1,
+                2,
+                3
+            ],
+            "created": "2026-12-01",
+            "added": "2026-12-12T17:07:13.504692+01:00",
+            "archive_serial_number": 42,
+            "original_file_name": "strom.txt",
+            "user_can_change": true
+        }
+    ]
+}

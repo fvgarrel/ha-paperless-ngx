@@ -1,0 +1,485 @@
+"""Tests for the Paperless-ngx to-do platform."""
+
+from dataclasses import replace
+from typing import Any
+from unittest.mock import AsyncMock, call
+
+from freezegun.api import FrozenDateTimeFactory
+import pytest
+from pytest_homeassistant.common import (
+    MockConfigEntry,
+    SnapshotAssertion,
+    async_fire_time_changed,
+    patch,
+    snapshot_platform,
+)
+from pytest_homeassistant.typing import WebSocketGenerator
+
+from custom_components.paperless_ngx.aiopaperless import (
+    Document,
+    PaperlessConnectionError,
+    PaperlessError,
+    PaperlessForbiddenError,
+    PaperlessInactiveUserError,
+    PaperlessInvalidTokenError,
+    PaperlessNotFoundError,
+    PaperlessResponseError,
+    PaperlessValidationError,
+)
+from custom_components.paperless_ngx.coordinator import (
+    UPDATE_INTERVAL_INBOX,
+    PaperlessInboxCoordinator,
+)
+from homeassistant.components.todo import (
+    DOMAIN as TODO_DOMAIN,
+    TodoItem,
+    TodoItemStatus,
+    TodoServices,
+)
+from homeassistant.components.todo.const import DATA_COMPONENT
+from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, Platform
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+
+from . import setup_integration
+
+ENTITY_ID = "todo.paperless_ngx_inbox"
+
+
+@pytest.fixture(autouse=True)
+def todo_only() -> Any:
+    """Set up only the to-do platform."""
+    with patch("custom_components.paperless_ngx.PLATFORMS", [Platform.TODO]):
+        yield
+
+
+async def _items(hass_ws_client: WebSocketGenerator) -> list[dict[str, Any]]:
+    """Return the items of the inbox list as the frontend gets them."""
+    client = await hass_ws_client()
+    await client.send_json_auto_id({"type": "todo/item/list", "entity_id": ENTITY_ID})
+    response = await client.receive_json()
+    assert response["success"]
+    return response["result"]["items"]
+
+
+async def _update_item(hass: HomeAssistant, **data: Any) -> None:
+    """Call the update item action of the inbox list."""
+    await hass.services.async_call(
+        TODO_DOMAIN,
+        TodoServices.UPDATE_ITEM,
+        data,
+        target={ATTR_ENTITY_ID: ENTITY_ID},
+        blocking=True,
+    )
+
+
+def _without(documents: list[Document], document_id: int) -> list[Document]:
+    """Return the documents without the one with the given ID."""
+    return [document for document in documents if document.id != document_id]
+
+
+async def test_todo_platform(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+    snapshot: SnapshotAssertion,
+) -> None:
+    """The inbox list counts the documents in the inbox."""
+    await setup_integration(hass, mock_config_entry)
+
+    await snapshot_platform(hass, entity_registry, snapshot, mock_config_entry.entry_id)
+
+
+async def test_todo_items(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    hass_ws_client: WebSocketGenerator,
+    snapshot: SnapshotAssertion,
+) -> None:
+    """Every document in the inbox is an item with its metadata."""
+    await setup_integration(hass, mock_config_entry)
+
+    assert await _items(hass_ws_client) == snapshot
+    mock_paperless.documents.list.assert_called_once_with(
+        is_in_inbox=True, ordering=("-added", "-id")
+    )
+    [correspondent_ids] = mock_paperless.correspondents.list.call_args.args
+    assert sorted(correspondent_ids) == [1, 7]
+
+
+async def test_todo_items_without_names(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Names the user may not see are left out of the descriptions."""
+    mock_paperless.correspondents.list.side_effect = PaperlessForbiddenError
+    mock_paperless.document_types.list.side_effect = PaperlessForbiddenError
+
+    await setup_integration(hass, mock_config_entry)
+
+    items = await _items(hass_ws_client)
+    assert items[2]["description"] == (
+        "[Open in Paperless-ngx](http://paperless.example.com/documents/1/details)"
+    )
+
+
+async def test_new_document(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Documents leaving and entering the inbox update the list."""
+    await setup_integration(hass, mock_config_entry)
+    assert hass.states.get(ENTITY_ID).state == "3"
+
+    documents = mock_paperless.documents.list.return_value
+    mock_paperless.documents.list.return_value = documents[1:]
+    freezer.tick(UPDATE_INTERVAL_INBOX)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert hass.states.get(ENTITY_ID).state == "2"
+
+    new_document = replace(documents[0], id=4, title="New letter")
+    mock_paperless.documents.list.return_value = [new_document, *documents[1:]]
+    freezer.tick(UPDATE_INTERVAL_INBOX)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert hass.states.get(ENTITY_ID).state == "3"
+    assert [item["uid"] for item in await _items(hass_ws_client)] == ["4", "2", "1"]
+
+
+async def test_complete_item(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Completing an item removes the inbox tags, then the document leaves."""
+    await setup_integration(hass, mock_config_entry)
+    client = await hass_ws_client()
+    await client.send_json_auto_id(
+        {"type": "todo/item/subscribe", "entity_id": ENTITY_ID}
+    )
+    assert (await client.receive_json())["success"]
+    initial = await client.receive_json()
+    assert len(initial["event"]["items"]) == 3
+    statistics_calls = mock_paperless.statistics.call_count
+    documents = mock_paperless.documents.list.return_value
+    mock_paperless.documents.list.return_value = _without(documents, 1)
+
+    await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
+
+    mock_paperless.documents.update.assert_called_once_with(
+        1, title=None, remove_inbox_tags=True
+    )
+    # The item shows as completed first, so the item completed trigger fires.
+    completed = await client.receive_json()
+    [item] = [item for item in completed["event"]["items"] if item["uid"] == "1"]
+    assert item["status"] == TodoItemStatus.COMPLETED
+    assert item["completed"] is not None
+    # The refresh no longer lists the document.
+    refreshed = await client.receive_json()
+    assert [item["uid"] for item in refreshed["event"]["items"]] == ["3", "2"]
+    assert hass.states.get(ENTITY_ID).state == "2"
+    # The inbox sensor is refreshed as well.
+    assert mock_paperless.statistics.call_count == statistics_calls + 1
+
+
+async def test_complete_item_by_summary(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """An item can be completed by its summary, the file name without title."""
+    await setup_integration(hass, mock_config_entry)
+
+    await _update_item(hass, item="scan.pdf", status=TodoItemStatus.COMPLETED)
+
+    mock_paperless.documents.update.assert_called_once_with(
+        3, title=None, remove_inbox_tags=True
+    )
+
+
+async def test_rename_item(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Renaming an item changes the title of the document at once."""
+    await setup_integration(hass, mock_config_entry)
+
+    # The refresh after a change can wait for the cooldown of an earlier one.
+    with patch.object(PaperlessInboxCoordinator, "async_request_refresh"):
+        await _update_item(hass, item="1", rename="Electricity 12/2026")
+
+        mock_paperless.documents.update.assert_called_once_with(
+            1, title="Electricity 12/2026", remove_inbox_tags=False
+        )
+        [item] = [item for item in await _items(hass_ws_client) if item["uid"] == "1"]
+        assert item["summary"] == "Electricity 12/2026"
+        assert item["status"] == TodoItemStatus.NEEDS_ACTION
+        assert hass.states.get(ENTITY_ID).state == "3"
+
+
+async def test_rename_and_complete_item(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """Renaming and completing at once sends one change."""
+    await setup_integration(hass, mock_config_entry)
+
+    await _update_item(
+        hass, item="1", rename="Electricity", status=TodoItemStatus.COMPLETED
+    )
+
+    mock_paperless.documents.update.assert_called_once_with(
+        1, title="Electricity", remove_inbox_tags=True
+    )
+
+
+async def test_update_without_change(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """An update that changes nothing sends no request."""
+    await setup_integration(hass, mock_config_entry)
+
+    await _update_item(
+        hass, item="1", rename="Electricity bill December", status="needs_action"
+    )
+
+    mock_paperless.documents.update.assert_not_called()
+
+
+async def test_reopen_item(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """Reopening an item adds back the removed inbox tags to the current tags."""
+    await setup_integration(hass, mock_config_entry)
+    document = mock_paperless.documents.list.return_value[2]
+
+    with patch.object(PaperlessInboxCoordinator, "async_request_refresh"):
+        await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
+        assert hass.states.get(ENTITY_ID).state == "2"
+        # Meanwhile, a workflow added tag 5 to the document.
+        mock_paperless.documents.get.return_value = replace(document, tags=[3, 5])
+        await _update_item(hass, item="1", status=TodoItemStatus.NEEDS_ACTION)
+
+    mock_paperless.documents.get.assert_called_once_with(1)
+    assert mock_paperless.documents.update.call_args_list == [
+        call(1, title=None, remove_inbox_tags=True),
+        call(1, title=None, tags=[3, 5, 1]),
+    ]
+    assert hass.states.get(ENTITY_ID).state == "3"
+
+
+async def test_completed_until_refresh_shows_change(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A refresh that still lists a completed document keeps it completed.
+
+    Only for one update interval: a document that is still listed after that
+    is back in the inbox.
+    """
+    await setup_integration(hass, mock_config_entry)
+
+    await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
+
+    assert hass.states.get(ENTITY_ID).state == "2"
+
+    freezer.tick(UPDATE_INTERVAL_INBOX)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert hass.states.get(ENTITY_ID).state == "3"
+
+
+async def test_completed_when_refresh_fails(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A failed refresh keeps completed documents completed."""
+    await setup_integration(hass, mock_config_entry)
+    documents = mock_paperless.documents.list.return_value
+    mock_paperless.documents.list.side_effect = PaperlessConnectionError
+
+    await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
+
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+
+    mock_paperless.documents.list.side_effect = None
+    mock_paperless.documents.list.return_value = _without(documents, 1)
+    freezer.tick(UPDATE_INTERVAL_INBOX)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert hass.states.get(ENTITY_ID).state == "2"
+
+
+async def test_document_gone(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """A document deleted meanwhile raises an error and refreshes the list."""
+    await setup_integration(hass, mock_config_entry)
+    documents = mock_paperless.documents.list.return_value
+    mock_paperless.documents.list.return_value = _without(documents, 1)
+    mock_paperless.documents.update.side_effect = PaperlessNotFoundError
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
+
+    assert err.value.translation_key == "document_not_found"
+    assert hass.states.get(ENTITY_ID).state == "2"
+
+
+async def test_read_only_document(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """A document the user may not change is not sent to the server."""
+    await setup_integration(hass, mock_config_entry)
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _update_item(hass, item="2", status=TodoItemStatus.COMPLETED)
+
+    assert err.value.translation_key == "document_read_only"
+    assert err.value.translation_placeholders == {"document": "Car insurance 2027"}
+    mock_paperless.documents.update.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("side_effect", "expected_error", "translation_key"),
+    [
+        (PaperlessNotFoundError(), ServiceValidationError, "document_not_found"),
+        (
+            PaperlessValidationError(
+                errors={"title": ["Ensure this field has no more than 128 characters."]}
+            ),
+            ServiceValidationError,
+            "document_change_rejected",
+        ),
+        (PaperlessForbiddenError(), HomeAssistantError, "document_read_only"),
+        (PaperlessInactiveUserError(), HomeAssistantError, "user_inactive_or_deleted"),
+        (PaperlessInvalidTokenError(), HomeAssistantError, "invalid_api_key"),
+        (PaperlessConnectionError(), HomeAssistantError, "cannot_connect"),
+        (PaperlessResponseError(), HomeAssistantError, "unknown"),
+    ],
+)
+async def test_update_errors(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    side_effect: PaperlessError,
+    expected_error: type[HomeAssistantError],
+    translation_key: str,
+) -> None:
+    """Errors of the server are raised as translated errors."""
+    await setup_integration(hass, mock_config_entry)
+    mock_paperless.documents.update.side_effect = side_effect
+
+    with pytest.raises(expected_error) as err:
+        await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
+
+    assert type(err.value) is expected_error
+    assert err.value.translation_key == translation_key
+    assert hass.states.get(ENTITY_ID).state == "3"
+
+
+async def test_update_rejected_message(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """The field errors of a rejected change are part of the message."""
+    await setup_integration(hass, mock_config_entry)
+    mock_paperless.documents.update.side_effect = PaperlessValidationError(
+        errors={"title": ["Too long.", "Really."], "detail": "Nope"}
+    )
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _update_item(hass, item="1", rename="x" * 200)
+
+    assert err.value.translation_placeholders == {
+        "document": "Electricity bill December",
+        "errors": "title: Too long. Really.; detail: Nope",
+    }
+
+
+async def test_update_unknown_document(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """An item that is no longer in the inbox cannot be changed."""
+    await setup_integration(hass, mock_config_entry)
+    entity = hass.data[DATA_COMPONENT].get_entity(ENTITY_ID)
+    assert entity is not None
+
+    with pytest.raises(ServiceValidationError) as err:
+        await entity.async_update_todo_item(
+            TodoItem(uid="99", summary="Gone", status=TodoItemStatus.COMPLETED)
+        )
+
+    assert err.value.translation_key == "document_not_found"
+
+
+async def test_create_item_not_supported(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Documents cannot be created from the list."""
+    await setup_integration(hass, mock_config_entry)
+
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            TODO_DOMAIN,
+            TodoServices.ADD_ITEM,
+            {"item": "New document"},
+            target={ATTR_ENTITY_ID: ENTITY_ID},
+            blocking=True,
+        )
+
+
+async def test_inbox_unavailable(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Without the permission to view documents, the list is unavailable."""
+    documents = mock_paperless.documents.list.return_value
+    mock_paperless.documents.list.side_effect = PaperlessForbiddenError
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert hass.states.get(ENTITY_ID).state == STATE_UNAVAILABLE
+    assert await _items(hass_ws_client) == []
+
+    mock_paperless.documents.list.side_effect = None
+    mock_paperless.documents.list.return_value = documents
+    freezer.tick(UPDATE_INTERVAL_INBOX)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert hass.states.get(ENTITY_ID).state == "3"

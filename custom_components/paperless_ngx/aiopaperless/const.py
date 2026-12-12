@@ -7,6 +7,9 @@ API_VERSION: Final = 10
 
 DEFAULT_TIMEOUT: Final = 10.0
 
+# Objects per page for list endpoints.
+DEFAULT_PAGE_SIZE: Final = 100
+
 HEADER_API_VERSION: Final = "X-Api-Version"
 HEADER_SERVER_VERSION: Final = "X-Version"
 

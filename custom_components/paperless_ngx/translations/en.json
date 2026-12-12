@@ -1,4 +1,7 @@
 {
+  "common": {
+    "open_document": "Open in Paperless-ngx"
+  },
   "config": {
     "abort": {
       "already_configured": "Service is already configured"
@@ -133,6 +136,11 @@
         "unit_of_measurement": "tags"
       }
     },
+    "todo": {
+      "inbox": {
+        "name": "Inbox"
+      }
+    },
     "update": {
       "paperless_update": {
         "name": "Software"
@@ -142,6 +150,15 @@
   "exceptions": {
     "cannot_connect": {
       "message": "Invalid hostname or IP address"
+    },
+    "document_change_rejected": {
+      "message": "Paperless-ngx rejected the change of document {document}: {errors}"
+    },
+    "document_not_found": {
+      "message": "Document {document} is no longer in the inbox."
+    },
+    "document_read_only": {
+      "message": "You may not change document {document}."
     },
     "forbidden": {
       "message": "The token does not have permission to access the API."

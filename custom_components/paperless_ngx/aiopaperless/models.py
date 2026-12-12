@@ -6,7 +6,7 @@ newer servers add are ignored, so they do not break parsing.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Self, override
 
@@ -190,3 +190,54 @@ class UiSettings(PaperlessModel):
     user: UiSettingsUser
     settings: dict[str, Any]
     permissions: list[str]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Document(PaperlessModel):
+    """Metadata of a document from /api/documents/, without its content.
+
+    The client requests exactly these fields. created is a date since API
+    version 9. user_can_change tells whether the user of the token may change
+    the document; it is None in responses to changes, where the server sends
+    the full permissions instead.
+    """
+
+    id: int
+    title: str
+    tags: list[int]
+    correspondent: int | None
+    document_type: int | None
+    created: date
+    added: datetime
+    archive_serial_number: int | None
+    original_file_name: str | None
+    user_can_change: bool | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Tag(PaperlessModel):
+    """A tag from /api/tags/.
+
+    Documents with an inbox tag are in the inbox. More than one tag can be
+    an inbox tag.
+    """
+
+    id: int
+    name: str
+    is_inbox_tag: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class Correspondent(PaperlessModel):
+    """A correspondent from /api/correspondents/."""
+
+    id: int
+    name: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class DocumentType(PaperlessModel):
+    """A document type from /api/document_types/."""
+
+    id: int
+    name: str
