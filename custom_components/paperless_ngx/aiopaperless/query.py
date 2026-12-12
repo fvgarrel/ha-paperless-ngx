@@ -18,6 +18,7 @@ from .exceptions import PaperlessResponseError
 from .fields import (
     Condition,
     DocumentFields,
+    Filter,
     Ordering,
     SortableField,
     compile_conditions,
@@ -122,12 +123,24 @@ class Query[ModelT: PaperlessEntity, FieldsT]:
 
     def limit(self, count: int) -> Self:
         """Return a query of at most count objects."""
-        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-            msg = f"Expected a count of zero or more, got {count!r}"
+        value: object = count
+        if isinstance(value, bool) or not isinstance(value, int):
+            msg = f"Expected a whole number, got {value!r}"
+            raise TypeError(msg)
+        if count < 0:
+            msg = f"Expected a count of zero or more, got {count}"
             raise ValueError(msg)
         if self._limit is not None:
             count = min(count, self._limit)
         return self._replace(_limit=count)
+
+    def _filters(self) -> list[Filter]:
+        """Return the query parameters of all conditions."""
+        return [item for condition in self._conditions for item in condition.filters]
+
+    def _id_page_size(self) -> int:
+        """Return how many IDs to request per page."""
+        return ID_PAGE_SIZE
 
     def _params(self) -> dict[str, QueryValue] | None:
         """Return the query parameters, or None if no object can match."""
@@ -142,6 +155,9 @@ class Query[ModelT: PaperlessEntity, FieldsT]:
         """Return the number of matching objects, without fetching them."""
         if (params := self._params()) is None or self._limit == 0:
             return 0
+        if any(item.repeats for item in self._filters()):
+            # The server counts such objects more than once.
+            return len(await self._ids(params, self._limit))
         page = await self._fetch_page(params, page=1, page_size=1, ids_only=True)
         if page.count is None:
             msg = f"Expected the number of objects from {self._endpoint.path}"
@@ -190,6 +206,7 @@ class Query[ModelT: PaperlessEntity, FieldsT]:
         number = 1
         while True:
             page = await self._fetch_page(params, page=number, page_size=page_size)
+            known = len(seen)
             for item in page.results:
                 model = parse_model(endpoint.model, item)
                 # Without the IDs, an object added while the pages are
@@ -200,9 +217,9 @@ class Query[ModelT: PaperlessEntity, FieldsT]:
                 yield model
                 if limit is not None and len(seen) >= limit:
                     return
-            # An empty page ends the loop even if the server claims there is
-            # another one, so a broken server cannot make it run forever.
-            if not page.has_next or not page.results:
+            # A page without new objects ends the loop even if the server
+            # claims there is another one, so it cannot run forever.
+            if not page.has_next or len(seen) == known:
                 return
             if endpoint.response_fields is not None:
                 break
@@ -228,12 +245,15 @@ class Query[ModelT: PaperlessEntity, FieldsT]:
     async def _ids(self, params: QueryParams, limit: int | None) -> list[int]:
         """Return the IDs of the first limit or all matching objects."""
         ids: dict[int, None] = {}
-        page_size = ID_PAGE_SIZE if limit is None else min(limit, ID_PAGE_SIZE)
+        page_size = self._id_page_size()
+        if limit is not None:
+            page_size = min(limit, page_size)
         number = 1
         while True:
             page = await self._fetch_page(
                 params, page=number, page_size=page_size, ids_only=True
             )
+            known = len(ids)
             for item in page.results:
                 object_id = item.get("id") if isinstance(item, dict) else None
                 if isinstance(object_id, bool) or not isinstance(object_id, int):
@@ -246,7 +266,7 @@ class Query[ModelT: PaperlessEntity, FieldsT]:
             if (
                 (limit is not None and len(ids) >= limit)
                 or not page.has_next
-                or not page.results
+                or len(ids) == known
             ):
                 return list(ids)[:limit]
             number += 1
@@ -308,8 +328,11 @@ class DocumentQuery(Query[Document, DocumentFields]):
         """Return a query of the documents similar to a document."""
         return self._with_search("more_like_id", str(id_of(document)))
 
-    def _with_search(self, name: str, value: str) -> Self:
+    def _with_search(self, name: str, value: object) -> Self:
         """Return a copy of the query with a full-text search."""
+        if not isinstance(value, str):
+            msg = f"Expected a search text, got {value!r}"
+            raise TypeError(msg)
         if not value.strip():
             msg = "The search text is empty"
             raise ValueError(msg)
@@ -320,6 +343,15 @@ class DocumentQuery(Query[Document, DocumentFields]):
             )
             raise ValueError(msg)
         return self._replace(_search=(name, value))
+
+    @override
+    def _id_page_size(self) -> int:
+        """Return how many IDs to request per page.
+
+        Paperless-ngx highlights the matches of a search on every page, so
+        the pages of a search stay small.
+        """
+        return super()._id_page_size() if self._search is None else DEFAULT_PAGE_SIZE
 
     @override
     def _params(self) -> dict[str, QueryValue] | None:

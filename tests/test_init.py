@@ -8,7 +8,6 @@ from pytest_homeassistant.common import MockConfigEntry, patch
 from custom_components.paperless_ngx.aiopaperless import (
     CustomField,
     CustomFieldDataType,
-    NamedObjectFields,
     PaperlessConnectionError,
     PaperlessForbiddenError,
     PaperlessInactiveUserError,
@@ -142,9 +141,7 @@ async def test_due_date_field_id(
 
     assert mock_config_entry.runtime_data.due_date_field_id == 1
     mock_paperless.custom_fields.to_list.assert_called_once_with()
-    assert query_params(mock_paperless.custom_fields, NamedObjectFields()) == {
-        "id": "1"
-    }
+    assert query_params(mock_paperless.custom_fields) == {"id": "1"}
     assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is None
 
 

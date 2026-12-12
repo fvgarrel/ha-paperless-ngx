@@ -7,6 +7,7 @@ from typing import Any
 
 from aiopaperless import (
     Correspondent,
+    CustomFieldInstance,
     Document,
     DocumentQuery,
     NamedObjectsResource,
@@ -226,6 +227,66 @@ async def test_query_pages_by_ids(
     ]
 
 
+async def test_query_parses_real_pages(
+    client: PaperlessClient, paperless: MockPaperless, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pages of Paperless-ngx 3.6 parse, with custom fields without a value."""
+    monkeypatch.setattr("aiopaperless.query.DEFAULT_PAGE_SIZE", 2)
+    paperless.reply(
+        "/api/documents/", load_fixture("paperless_3_6_documents_page_1.json")
+    )
+    paperless.then("/api/documents/", _page([{"id": 3}, {"id": 2}, {"id": 1}]))
+    paperless.then(
+        "/api/documents/", load_fixture("paperless_3_6_documents_page_2.json")
+    )
+
+    documents = await client.documents.where(lambda d: d.is_in_inbox).to_list()
+
+    assert [document.id for document in documents] == [3, 2, 1]
+    assert documents[1].custom_fields == [
+        CustomFieldInstance(field=2, value="EUR89.90"),
+        CustomFieldInstance(field=1, value=None),
+    ]
+    assert paperless.requests[2].query["id__in"] == "1"
+
+
+async def test_query_sends_search_and_order_with_ids(
+    client: PaperlessClient, paperless: MockPaperless, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pages of IDs keep the search and the order; fetches by ID do not need them.
+
+    Paperless-ngx highlights the matches of a search on every page, so a
+    search requests the IDs in small pages.
+    """
+    monkeypatch.setattr("aiopaperless.query.DEFAULT_PAGE_SIZE", 2)
+    monkeypatch.setattr("aiopaperless.query.ID_PAGE_SIZE", 3)
+    paperless.handle("/api/documents/", DocumentServer([4, 3, 2, 1]))
+
+    searched = await (
+        client.documents.search("bill").order_by(lambda d: d.created).to_list()
+    )
+    filtered = await client.documents.where(lambda d: d.is_in_inbox).to_list()
+
+    assert [document.id for document in searched] == [4, 3, 2, 1]
+    assert [document.id for document in filtered] == [4, 3, 2, 1]
+    search = {"text": "bill", "ordering": "created"}
+    assert [request.query for request in paperless.requests] == [
+        {**search, "fields": DOCUMENT_FIELDS, "page": "1", "page_size": "2"},
+        {**search, "fields": "id", "page": "1", "page_size": "2"},
+        {**search, "fields": "id", "page": "2", "page_size": "2"},
+        {"id__in": "2,1", "fields": DOCUMENT_FIELDS, "page": "1", "page_size": "2"},
+        {
+            "is_in_inbox": "true",
+            "fields": DOCUMENT_FIELDS,
+            "page": "1",
+            "page_size": "2",
+        },
+        {"is_in_inbox": "true", "fields": "id", "page": "1", "page_size": "3"},
+        {"is_in_inbox": "true", "fields": "id", "page": "2", "page_size": "3"},
+        {"id__in": "2,1", "fields": DOCUMENT_FIELDS, "page": "1", "page_size": "2"},
+    ]
+
+
 @pytest.mark.usefixtures("small_pages")
 async def test_query_changes_during_iteration(
     client: PaperlessClient, paperless: MockPaperless
@@ -294,6 +355,26 @@ async def test_query_small_limit(
     assert request.query["page_size"] == "2"
 
 
+async def test_query_count_repeated_documents(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """Documents listed once per matching tag are counted once."""
+    # Paperless-ngx lists document 3 twice, since two of its tags match.
+    paperless.handle("/api/documents/", DocumentServer([3, 3, 2]))
+    query = client.documents.where(lambda d: d.tags.name.contains("in"))
+
+    assert await client.documents.count() == 3
+    assert await query.count() == 2
+    assert await query.limit(1).count() == 1
+    assert [document.id for document in await query.to_list()] == [3, 2]
+    assert paperless.requests[1].query == {
+        "tags__name__icontains": "in",
+        "fields": "id",
+        "page": "1",
+        "page_size": "10000",
+    }
+
+
 async def test_query_limit_zero(
     client: PaperlessClient, paperless: MockPaperless
 ) -> None:
@@ -306,11 +387,17 @@ async def test_query_limit_zero(
     assert paperless.requests == []
 
 
-@pytest.mark.parametrize("count", [-1, 1.5, True])
-def test_query_invalid_limit(client: PaperlessClient, count: Any) -> None:
-    """A limit must be a whole number of zero or more."""
-    with pytest.raises(ValueError, match="count of zero or more"):
+@pytest.mark.parametrize("count", [1.5, True, "3", None])
+def test_query_limit_not_a_number(client: PaperlessClient, count: Any) -> None:
+    """A limit must be a whole number."""
+    with pytest.raises(TypeError, match="whole number"):
         client.documents.limit(count)
+
+
+def test_query_negative_limit(client: PaperlessClient) -> None:
+    """A limit must not be negative."""
+    with pytest.raises(ValueError, match="count of zero or more"):
+        client.documents.limit(-1)
 
 
 async def test_query_matches_nothing(
@@ -384,6 +471,49 @@ async def test_query_ids_stop_at_empty_page(
 
     assert [document.id for document in documents] == [3, 2]
     assert len(paperless.requests) == 2
+
+
+@pytest.mark.usefixtures("small_pages")
+async def test_query_stops_at_repeated_page(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """A page without new objects ends the query, so it cannot run forever."""
+    paperless.reply(
+        "/api/correspondents/",
+        _page(
+            [{"id": 1, "name": "Bank"}, {"id": 2, "name": "City"}],
+            next_page="https://x/?page=2",
+        ),
+    )
+
+    correspondents = await client.correspondents.to_list()
+
+    assert [correspondent.id for correspondent in correspondents] == [1, 2]
+    assert len(paperless.requests) == 2
+
+
+@pytest.mark.usefixtures("small_pages")
+async def test_query_ids_stop_at_repeated_page(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """A page without new IDs ends the IDs, so they cannot run forever."""
+    paperless.reply(
+        "/api/documents/",
+        _page([_document(3), _document(2)], next_page="https://x/?page=2"),
+    )
+    paperless.then(
+        "/api/documents/", _page([{"id": 3}, {"id": 1}], next_page="https://x/")
+    )
+    paperless.then(
+        "/api/documents/", _page([{"id": 1}, {"id": 3}], next_page="https://x/")
+    )
+    paperless.then("/api/documents/", _page([_document(1)]))
+
+    documents = await client.documents.to_list()
+
+    assert [document.id for document in documents] == [3, 2, 1]
+    assert paperless.requests[3].query["id__in"] == "1"
+    assert len(paperless.requests) == 4
 
 
 @pytest.mark.parametrize(
@@ -525,6 +655,13 @@ def test_document_search_empty(client: PaperlessClient, text: str) -> None:
     """An empty search text raises ValueError."""
     with pytest.raises(ValueError, match="empty"):
         client.documents.search(text)
+
+
+@pytest.mark.parametrize("text", [None, 4])
+def test_document_search_not_a_text(client: PaperlessClient, text: Any) -> None:
+    """A search text must be a text."""
+    with pytest.raises(TypeError, match="Expected a search text"):
+        client.documents.search_title(text)
 
 
 @pytest.mark.parametrize("document", ["4", True])

@@ -18,8 +18,6 @@ from pytest_homeassistant.typing import WebSocketGenerator
 from custom_components.paperless_ngx.aiopaperless import (
     CustomFieldInstance,
     Document,
-    DocumentFields,
-    NamedObjectFields,
     PaperlessConnectionError,
     PaperlessError,
     PaperlessForbiddenError,
@@ -116,13 +114,11 @@ async def test_todo_items(
 
     assert await _items(hass_ws_client) == snapshot
     mock_paperless.documents.to_list.assert_called_once_with()
-    assert query_params(mock_paperless.documents, DocumentFields()) == {
+    assert query_params(mock_paperless.documents) == {
         "is_in_inbox": "true",
         "ordering": ["-added", "-id"],
     }
-    assert query_params(mock_paperless.correspondents, NamedObjectFields()) == {
-        "id__in": (1, 7)
-    }
+    assert query_params(mock_paperless.correspondents) == {"id__in": (1, 7)}
 
 
 async def test_todo_items_without_names(
@@ -593,9 +589,7 @@ async def test_due_dates(
         | TodoListEntityFeature.SET_DESCRIPTION_ON_ITEM
     )
     mock_paperless.custom_fields.to_list.assert_called_once_with()
-    assert query_params(mock_paperless.custom_fields, NamedObjectFields()) == {
-        "id": "1"
-    }
+    assert query_params(mock_paperless.custom_fields) == {"id": "1"}
 
 
 @WITH_DUE_DATES

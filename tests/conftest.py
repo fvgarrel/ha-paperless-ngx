@@ -21,12 +21,13 @@ from custom_components.paperless_ngx.aiopaperless import (
     DocumentType,
     DocumentTypesResource,
     Profile,
+    QueryResource,
     RemoteVersion,
     Statistics,
     SystemStatus,
     UiSettings,
 )
-from custom_components.paperless_ngx.aiopaperless.fields import compile_conditions
+from custom_components.paperless_ngx.aiopaperless.query import Query
 from custom_components.paperless_ngx.const import DOMAIN
 from homeassistant.core import HomeAssistant
 
@@ -136,34 +137,61 @@ def mock_paperless(
         yield paperless
 
 
-def _resource(resource_class: type) -> MagicMock:
-    """Return a mocked resource whose queries return the resource itself.
+class _MockQuery:
+    """A query of a mocked resource that records itself when it is run."""
 
-    where(), order_by() and limit() return the mock, so tests set the result
-    of a query with to_list(), and query_params() returns its parameters.
+    def __init__(self, resource: MagicMock, query: Query[Any, Any]) -> None:
+        """Wrap a real query of the resource."""
+        self._resource = resource
+        self._query = query
+
+    def where(self, predicate: Callable[[Any], Condition]) -> _MockQuery:
+        """Return the query with another condition."""
+        return _MockQuery(self._resource, self._query.where(predicate))
+
+    def order_by(self, key: Callable[[Any], Any]) -> _MockQuery:
+        """Return the query with a sort order."""
+        return _MockQuery(self._resource, self._query.order_by(key))
+
+    def limit(self, count: int) -> _MockQuery:
+        """Return the query with a limit."""
+        return _MockQuery(self._resource, self._query.limit(count))
+
+    async def to_list(self) -> Any:
+        """Record the query and return the result set for the resource."""
+        self._resource.run_queries.append(self._query)
+        return await self._resource.to_list()
+
+
+def _resource(resource_class: type[QueryResource[Any, Any, Any]]) -> MagicMock:
+    """Return a mocked resource whose queries are built by the real classes.
+
+    where(), order_by() and limit() return a query that records itself when
+    to_list() runs it and returns the result of the resource's to_list(), so
+    tests set the result with to_list(), and query_params() returns the
+    parameters of the query.
     """
     resource = create_autospec(resource_class, instance=True)
-    resource.where.return_value = resource
-    resource.order_by.return_value = resource
-    resource.limit.return_value = resource
+    resource.run_queries = []
+    query = resource_class(MagicMock()).query()
+    resource.where.side_effect = _MockQuery(resource, query).where
+    resource.order_by.side_effect = _MockQuery(resource, query).order_by
+    resource.limit.side_effect = _MockQuery(resource, query).limit
     return resource
 
 
-def query_params(resource: MagicMock, fields: object) -> dict[str, Any] | None:
-    """Return the parameters of the last query of a mocked resource.
+def query_params(resource: MagicMock) -> dict[str, Any] | None:
+    """Return the request parameters of the last query run on a mocked resource.
 
-    The lambdas of the last where() and order_by() calls get the fields of
-    the model. Returns None if the condition matches no object.
+    The limit of the query, if it has one, is returned as "limit". Returns
+    None if the query matches no object, so it sends no request.
     """
-    conditions: list[Condition] = [
-        call.args[0](fields) for call in resource.where.call_args_list[-1:]
-    ]
-    params: dict[str, Any] | None = compile_conditions(conditions)
-    if params is not None and resource.order_by.call_args is not None:
-        keys = resource.order_by.call_args.args[0](fields)
-        params["ordering"] = [
-            str(key) for key in (keys if isinstance(keys, tuple) else (keys,))
-        ]
+    query: Query[Any, Any] = resource.run_queries[-1]
+    # The request parameters are internal to the query.
+    params: dict[str, Any] | None = query._params()  # noqa: SLF001
+    limit = query._limit  # noqa: SLF001
+    if params is not None and limit is not None:
+        params["limit"] = limit
     return params
 
 

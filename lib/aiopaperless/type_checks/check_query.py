@@ -76,8 +76,20 @@ def check_errors(client: PaperlessClient, tag: Tag) -> None:
     client.tags.search("bill")  # type: ignore[attr-defined]
     # Only tags have is_root.
     client.correspondents.where(lambda c: c.is_root)  # type: ignore[attr-defined]
+    # Paperless-ngx cannot exclude a single ID, number or date.
+    client.documents.where(lambda d: d.id != 1)  # type: ignore[arg-type,return-value]
+    client.documents.where(lambda d: d.archive_serial_number != 1)  # type: ignore[arg-type,return-value]
+    client.documents.where(lambda d: d.created != date(2026, 1, 1))  # type: ignore[arg-type,return-value]
+    # Objects with an ID work like the ID, other values do not.
+    client.documents.where(lambda d: d.id == tag)
+    client.documents.where(lambda d: d.id == "1")  # type: ignore[arg-type,return-value]
 
 
 def check_condition_type(condition: Condition) -> None:
     """Conditions combine with & only."""
     assert_type(condition & condition, Condition)
+
+
+def check_condition_and(condition: Condition) -> None:
+    """A condition has no truth value, so "and" is an error."""
+    _ = condition and condition  # type: ignore[unreachable]

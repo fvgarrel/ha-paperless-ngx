@@ -8,16 +8,20 @@ parameters the server expects.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Final, Literal, Never, NoReturn, Protocol, override
 
 from .models import Correspondent, CustomField, DocumentType, Tag
 
 # How a filter combines with another filter of the same query parameter:
-# "single" values must be equal, "all" lists of IDs (has all of them, has
-# none of them) are joined and "any" lists (is one of them) are intersected.
-type _Merge = Literal["single", "all", "any"]
+# - "single": the values must be equal.
+# - "all": IDs that must all be present, or all be absent; the lists are joined.
+# - "any": IDs one of which a single value must be; the lists are intersected.
+# - "once": IDs one of which a list must contain; Paperless-ngx cannot express
+#   two of them, so they must be equal.
+# - "lower" and "upper": bounds of a range; the stricter bound is kept.
+type _Merge = Literal["single", "all", "any", "once", "lower", "upper"]
 
 
 class _HasId(Protocol):
@@ -35,6 +39,11 @@ class Filter:
     name: str
     value: str | tuple[int, ...]
     merge: _Merge = "single"
+    # The value of a bound as a number (dates as ordinals), to compare bounds.
+    bound: int | None = field(default=None, compare=False, repr=False)
+    # Whether the server lists an object once per matching related object,
+    # such as a document once per tag whose name matches.
+    repeats: bool = field(default=False, compare=False, repr=False)
 
 
 class Condition:
@@ -62,7 +71,7 @@ class Condition:
             return NotImplemented
         return Condition(*self._filters, *other.filters)
 
-    def __bool__(self) -> bool:  # pylint: disable=invalid-bool-returned
+    def __bool__(self) -> NoReturn:  # pylint: disable=invalid-bool-returned
         """Reject the use as a boolean, for example in ``a and b``."""
         msg = (
             "A condition has no truth value; combine conditions with & instead of 'and'"
@@ -82,36 +91,44 @@ def compile_conditions(
 
     Returns None if no object can match, for example for is_in() without
     IDs: Paperless-ngx ignores an empty list and would return every object.
-    Raises ValueError if two conditions contradict each other.
+    Raises ValueError if two conditions contradict each other, or if
+    Paperless-ngx cannot express them together.
     """
-    values: dict[str, str | tuple[int, ...]] = {}
-    merges: dict[str, _Merge] = {}
+    filters: dict[str, Filter] = {}
     for condition in conditions:
         for item in condition.filters:
-            old = values.get(item.name)
-            if old is None:
-                values[item.name] = item.value
-                merges[item.name] = item.merge
-            elif item.merge == "single" or isinstance(old, str):
-                if old != item.value:
-                    msg = (
-                        f"Conflicting conditions for {item.name}: "
-                        f"{old!r} and {item.value!r}"
-                    )
-                    raise ValueError(msg)
-            elif item.merge == "all":
-                values[item.name] = tuple(sorted({*old, *item.value}))
-            else:
-                values[item.name] = tuple(sorted(set(old) & set(item.value)))
+            old = filters.get(item.name)
+            filters[item.name] = item if old is None else _merge(old, item)
     params: dict[str, str | tuple[int, ...]] = {}
-    for name, value in values.items():
-        if value == ():
-            if merges[name] == "any":
+    for name, item in filters.items():
+        if item.value == ():
+            if item.merge in ("any", "once"):
                 return None
             # Has all or none of no objects: no restriction.
             continue
-        params[name] = value
+        params[name] = item.value
     return params
+
+
+def _merge(old: Filter, new: Filter) -> Filter:
+    """Return one filter that combines two filters of the same parameter."""
+    if isinstance(old.value, tuple) and isinstance(new.value, tuple):
+        if old.merge == "all":
+            return replace(old, value=tuple(sorted({*old.value, *new.value})))
+        if old.merge == "any":
+            return replace(old, value=tuple(sorted({*old.value} & {*new.value})))
+    if old.bound is not None and new.bound is not None:
+        # Only lower and upper bounds have a bound.
+        if old.merge == "lower":
+            return new if new.bound > old.bound else old
+        return new if new.bound < old.bound else old
+    if old.value != new.value:
+        msg = (
+            f"Conflicting conditions for {old.name}: {old.value!r} and "
+            f"{new.value!r}; Paperless-ngx takes one value per filter"
+        )
+        raise ValueError(msg)
+    return old
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,14 +153,37 @@ def id_of(item: int | _HasId) -> int:
     return item_id
 
 
+def _int_value(value: object) -> int:
+    """Return a whole number, and reject everything else."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        msg = f"Expected a whole number, got {value!r}"
+        raise TypeError(msg)
+    return value
+
+
+def _text_value(text: object) -> str:
+    """Return a text to search for, and reject empty texts.
+
+    Paperless-ngx strips the text and ignores an empty one, which would
+    match every object.
+    """
+    if not isinstance(text, str):
+        msg = f"Expected a text, got {text!r}"
+        raise TypeError(msg)
+    if not text.strip():
+        msg = "The text is empty; Paperless-ngx would ignore the filter"
+        raise ValueError(msg)
+    return text
+
+
 def _ids_of(items: Iterable[int | _HasId]) -> tuple[int, ...]:
     """Return the sorted IDs of IDs or objects, without duplicates."""
     return tuple(sorted({id_of(item) for item in items}))
 
 
-def _unsupported(field: object, operator: str) -> NoReturn:
+def _unsupported(target: object, operator: str) -> NoReturn:
     """Raise TypeError for an operator a field does not support."""
-    msg = f"Paperless-ngx cannot filter {field!r} with {operator}"
+    msg = f"Paperless-ngx cannot filter {target!r} with {operator}"
     raise TypeError(msg)
 
 
@@ -162,6 +202,11 @@ class Field:
         """Return a condition on the query parameter of a lookup."""
         name = f"{self._name}__{lookup}" if lookup else self._name
         return Condition(Filter(name, value, merge))
+
+    def _bound(self, lookup: str, value: str, bound: int) -> Condition:
+        """Return a condition on a bound of a range, such as gte or lt."""
+        merge: _Merge = "lower" if lookup.endswith(("gt", "gte")) else "upper"
+        return Condition(Filter(f"{self._name}__{lookup}", value, merge, bound))
 
     def _ids_condition(
         self, lookup: str, items: Iterable[int | _HasId], merge: _Merge
@@ -195,18 +240,18 @@ class IdField(Field):
     __slots__ = ()
 
     @override
-    def __eq__(self, other: int) -> Condition:  # type: ignore[override]
+    def __eq__(self, other: int | _HasId) -> Condition:  # type: ignore[override]
         """Match the object with the ID."""
         return self._condition("", str(id_of(other)))
 
     @override
-    def __ne__(self, other: object) -> NoReturn:
+    def __ne__(self, other: Never) -> NoReturn:  # type: ignore[override]
         """Reject !=, which Paperless-ngx does not support for IDs."""
         _unsupported(self, "!=")
 
     __hash__ = Field.__hash__
 
-    def is_in(self, *ids: int) -> Condition:
+    def is_in(self, *ids: int | _HasId) -> Condition:
         """Match the objects with one of the IDs, none if there are none."""
         return self._ids_condition("in", ids, "any")
 
@@ -224,19 +269,19 @@ class TextField(Field):
 
     def contains(self, text: str) -> Condition:
         """Match texts that contain the text."""
-        return self._condition("icontains", text)
+        return self._condition("icontains", _text_value(text))
 
     def startswith(self, text: str) -> Condition:
         """Match texts that start with the text."""
-        return self._condition("istartswith", text)
+        return self._condition("istartswith", _text_value(text))
 
     def endswith(self, text: str) -> Condition:
         """Match texts that end with the text."""
-        return self._condition("iendswith", text)
+        return self._condition("iendswith", _text_value(text))
 
     def equals(self, text: str) -> Condition:
         """Match texts that are equal to the text."""
-        return self._condition("iexact", text)
+        return self._condition("iexact", _text_value(text))
 
 
 class SortableTextField(TextField, SortableField):
@@ -252,7 +297,7 @@ class MimeTypeField(Field):
 
     def contains(self, text: str) -> Condition:
         """Match MIME types that contain the text, case-insensitively."""
-        return self._condition("", text)
+        return self._condition("", _text_value(text))
 
 
 class NumberField(SortableField):
@@ -260,13 +305,18 @@ class NumberField(SortableField):
 
     __slots__ = ()
 
+    def _compare(self, lookup: str, value: int) -> Condition:
+        """Return a condition on a bound of the number."""
+        number = _int_value(value)
+        return self._bound(lookup, str(number), number)
+
     @override
     def __eq__(self, other: int) -> Condition:  # type: ignore[override]
         """Match the number."""
-        return self._condition("", str(other))
+        return self._condition("", str(_int_value(other)))
 
     @override
-    def __ne__(self, other: object) -> NoReturn:
+    def __ne__(self, other: Never) -> NoReturn:  # type: ignore[override]
         """Reject !=, which Paperless-ngx does not support for numbers."""
         _unsupported(self, "!=")
 
@@ -274,19 +324,19 @@ class NumberField(SortableField):
 
     def __gt__(self, other: int) -> Condition:
         """Match numbers greater than the number."""
-        return self._condition("gt", str(other))
+        return self._compare("gt", other)
 
     def __ge__(self, other: int) -> Condition:
         """Match numbers greater than or equal to the number."""
-        return self._condition("gte", str(other))
+        return self._compare("gte", other)
 
     def __lt__(self, other: int) -> Condition:
         """Match numbers less than the number."""
-        return self._condition("lt", str(other))
+        return self._compare("lt", other)
 
     def __le__(self, other: int) -> Condition:
         """Match numbers less than or equal to the number."""
-        return self._condition("lte", str(other))
+        return self._compare("lte", other)
 
     def is_null(self) -> Condition:
         """Match objects without a number."""
@@ -297,12 +347,12 @@ class NumberField(SortableField):
         return self._condition("isnull", "false")
 
 
-def _date_value(value: date) -> str:
-    """Return a date as ISO text, and reject a datetime."""
-    if isinstance(value, datetime):
+def _date_value(value: object) -> date:
+    """Return a date, and reject a datetime and everything else."""
+    if not isinstance(value, date) or isinstance(value, datetime):
         msg = f"Expected a date without a time, got {value!r}"
         raise TypeError(msg)
-    return value.isoformat()
+    return value
 
 
 class DateField(SortableField):
@@ -310,15 +360,19 @@ class DateField(SortableField):
 
     __slots__ = ()
 
+    def _compare(self, lookup: str, value: date) -> Condition:
+        """Return a condition on a bound of the date."""
+        day = _date_value(value)
+        return self._bound(lookup, day.isoformat(), day.toordinal())
+
     @override
     def __eq__(self, other: date) -> Condition:  # type: ignore[override]
         """Match the date."""
         # Paperless-ngx has no exact lookup for dates.
-        value = _date_value(other)
-        return self._condition("gte", value) & self._condition("lte", value)
+        return self._compare("gte", other) & self._compare("lte", other)
 
     @override
-    def __ne__(self, other: object) -> NoReturn:
+    def __ne__(self, other: Never) -> NoReturn:  # type: ignore[override]
         """Reject !=, which Paperless-ngx does not support for dates."""
         _unsupported(self, "!=")
 
@@ -326,19 +380,19 @@ class DateField(SortableField):
 
     def __gt__(self, other: date) -> Condition:
         """Match dates after the date."""
-        return self._condition("gt", _date_value(other))
+        return self._compare("gt", other)
 
     def __ge__(self, other: date) -> Condition:
         """Match dates on or after the date."""
-        return self._condition("gte", _date_value(other))
+        return self._compare("gte", other)
 
     def __lt__(self, other: date) -> Condition:
         """Match dates before the date."""
-        return self._condition("lt", _date_value(other))
+        return self._compare("lt", other)
 
     def __le__(self, other: date) -> Condition:
         """Match dates on or before the date."""
-        return self._condition("lte", _date_value(other))
+        return self._compare("lte", other)
 
 
 class DateTimeField(SortableField):
@@ -350,11 +404,16 @@ class DateTimeField(SortableField):
 
     __slots__ = ()
 
-    def _compare(self, lookup: str, value: date) -> Condition:
+    def _compare(self, lookup: str, value: object) -> Condition:
         """Return a condition for a datetime, or for the date part."""
         if isinstance(value, datetime):
+            # Times with and without a time zone cannot be compared, so
+            # bounds of times are not merged.
             return self._condition(lookup, value.isoformat())
-        return self._condition(f"date__{lookup}", value.isoformat())
+        if not isinstance(value, date):
+            msg = f"Expected a date or a datetime, got {value!r}"
+            raise TypeError(msg)
+        return self._bound(f"date__{lookup}", value.isoformat(), value.toordinal())
 
     def __gt__(self, other: date) -> Condition:
         """Match times after the time, or after the date."""
@@ -467,8 +526,16 @@ class _ObjectListField[RefT: _HasId](Field):
         return self._ids_condition("id__all", refs, "all")
 
     def contains_any(self, *refs: int | RefT) -> Condition:
-        """Match objects that have one of the objects, none if there are none."""
-        return self._ids_condition("id__in", refs, "any")
+        """Match objects that have one of the objects, none if there are none.
+
+        Paperless-ngx cannot combine two of these conditions on the same
+        field, unless one of them has a single object.
+        """
+        ids = _ids_of(refs)
+        if len(ids) == 1:
+            # Has one of one object: has it, which combines with contains().
+            return Condition(Filter(f"{self._name}__id__all", ids, "all"))
+        return Condition(Filter(f"{self._name}__id__in", ids, "once"))
 
     def contains_none(self, *refs: int | RefT) -> Condition:
         """Match objects that have none of the objects."""
@@ -483,6 +550,23 @@ class _ObjectListField[RefT: _HasId](Field):
         return Condition(Filter(self._has_any, "true"))
 
 
+class _TagNameField(TextField):
+    """The names of the tags of a document.
+
+    Paperless-ngx lists a document once per tag whose name matches.
+    """
+
+    __slots__ = ()
+
+    @override
+    def _condition(
+        self, lookup: str, value: str, merge: _Merge = "single"
+    ) -> Condition:
+        """Return a condition whose objects the server can list repeatedly."""
+        condition = super()._condition(lookup, value, merge)
+        return Condition(*(replace(item, repeats=True) for item in condition.filters))
+
+
 class TagsField(_ObjectListField[Tag]):
     """The tags of a document."""
 
@@ -491,7 +575,7 @@ class TagsField(_ObjectListField[Tag]):
     def __init__(self) -> None:
         """Initialize the field."""
         super().__init__("tags", "is_tagged")
-        self._tag_name = TextField("tags__name")
+        self._tag_name = _TagNameField("tags__name")
 
     @property
     def name(self) -> TextField:

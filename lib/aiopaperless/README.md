@@ -30,13 +30,13 @@ returns a new query.
 ```python
 from datetime import date
 
-inbox = await client.tags.where(lambda t: t.name.equals("Inbox")).first()
-
 query = (
     client.documents.where(lambda d: d.correspondent == 5)
-    .where(lambda d: d.tags.contains(inbox) & (d.created >= date(2026, 1, 1)))
+    .where(lambda d: d.is_in_inbox & (d.created >= date(2026, 1, 1)))
     .order_by(lambda d: d.created.desc())
 )
+if invoice := await client.tags.where(lambda t: t.name.equals("Invoice")).first():
+    query = query.where(lambda d: d.tags.contains(invoice))
 
 print(await query.count())
 async for document in query:
@@ -45,27 +45,42 @@ async for document in query:
 
 | Call | Requests |
 | --- | --- |
-| `count()`, `exists()` | One page with one object, `count` of the response |
+| `count()`, `exists()` | One page with one object, `count` of the response; with a `d.tags.name` condition the IDs, see below |
 | `first()`, `limit(n).to_list()` | One page with that many objects; above 100 like `to_list()`, but only as many IDs as needed |
-| `to_list()`, `async for` | The first page; if there are more matches, the IDs of all matches (`fields=id`, 10,000 per page), then the other objects by ID (`id__in`, 100 per request), in the order of the IDs |
+| `to_list()`, `async for` | The first page; if there are more matches, the IDs of all matches (`fields=id`, 10,000 per page, 100 with a full-text search), then the other objects by ID (`id__in`, 100 per request), in the order of the IDs |
 
 Fetching the IDs after the first page makes the iteration stable: Paperless-ngx pages by number, so documents
 that stop matching during an `async for` loop (for example because the loop removes their inbox tag) would
 otherwise move the next ones to an earlier page, which would be skipped. Every object is yielded once, and
 objects deleted meanwhile are left out. Endpoints without the `fields` parameter (tags, correspondents, document
-types, custom fields) are fetched page by page.
+types, custom fields) are fetched page by page. A page without new objects ends the query, even if the server
+reports another one.
+
+Paperless-ngx lists a document once per tag whose name matches a `d.tags.name` condition, and counts it as
+often. The iteration yields it once, and `count()` counts the IDs instead of using the `count` of the response.
 
 Several `where()` calls, and conditions joined with `&`, must all be met. Paperless-ngx has no OR between
-filters, so there is no `|`. Conditions on the same filter are merged where possible
-(`d.tags.contains(1)` and `d.tags.contains(2)` send `tags__id__all=1,2`), contradicting ones raise
-`ValueError` in `where()`. A condition such as `d.id.is_in()` without IDs matches nothing and sends no request.
-Wherever an ID is expected, the object works too, for example a `Tag`.
+filters, so there is no `|`, and a condition has no truth value, so `and` and `or` raise `TypeError`.
+Conditions on the same filter are merged:
+
+- Lists that must all be present or all be absent are joined: `d.tags.contains(1)` and `d.tags.contains(2)`
+  send `tags__id__all=1,2`.
+- Lists of allowed IDs are intersected: `d.id.is_in(1, 2)` and `d.id.is_in(2, 3)` send `id__in=2`. If nothing
+  is left, or for a condition such as `d.id.is_in()` without IDs, the query matches nothing and sends no request.
+- Of two bounds of a date or a number, the stricter one is kept: `d.created >= date(2026, 1, 1)` and
+  `d.created >= date(2026, 2, 1)` send `created__gte=2026-02-01`. Bounds of a `datetime` are not merged.
+- `d.tags.contains_any(...)` can be used once per query; with a single tag it works like `contains()`.
+- Other conditions on the same filter must be equal; contradicting ones raise `ValueError` in `where()`.
+
+Values are checked when the condition is built: a value of the wrong type raises `TypeError`, an empty text
+`ValueError`, since Paperless-ngx would ignore the filter. Wherever an ID is expected, the object works too, for
+example a `Tag`.
 
 ### Document fields
 
 | Condition | Paperless-ngx filter |
 | --- | --- |
-| `d.id == 4`, `d.id.is_in(1, 2)` | `id`, `id__in` |
+| `d.id == 4`, `d.id.is_in(1, 2)` (no `!=`) | `id`, `id__in` |
 | `d.title.contains("x")`, `startswith`, `endswith`, `equals` (all case-insensitive) | `title__icontains`, `__istartswith`, `__iendswith`, `__iexact` |
 | `d.content.contains("x")` (same methods) | `content__icontains` |
 | `d.original_file_name.contains("x")` (same methods) | `original_filename__icontains` |
@@ -77,9 +92,9 @@ Wherever an ID is expected, the object works too, for example a `Tag`.
 | `d.tags.name.contains("x")` (same methods as `title`) | `tags__name__icontains` |
 | `d.custom_fields.contains(...)` and the other methods of `tags` | `custom_fields__id__all` and so on, `has_custom_fields` |
 | `d.is_in_inbox`, `~d.is_in_inbox` | `is_in_inbox=true`, `false` |
-| `d.created > date(...)`, `>=`, `<`, `<=`, `==` | `created__gt` and so on; `==` sends `gte` and `lte` |
+| `d.created > date(...)`, `>=`, `<`, `<=`, `==` (no `!=`) | `created__gt` and so on; `==` sends `gte` and `lte` |
 | `d.added >= datetime(...)` or a `date`, `>`, `<`, `<=`; the same for `d.modified` | `added__gte`; with a date `added__date__gte` |
-| `d.archive_serial_number == 42`, `>`, `>=`, `<`, `<=`, `.is_null()`, `.is_not_null()` | `archive_serial_number`, `__gt` and so on, `__isnull` |
+| `d.archive_serial_number == 42`, `>`, `>=`, `<`, `<=`, `.is_null()`, `.is_not_null()` (no `!=`) | `archive_serial_number`, `__gt` and so on, `__isnull` |
 
 `order_by()` takes a sortable field (ascending), `asc()` or `desc()`, or a tuple of them:
 `order_by(lambda d: (d.added.desc(), d.id))`. Documents sort by `id`, `title`, `correspondent.name`,
