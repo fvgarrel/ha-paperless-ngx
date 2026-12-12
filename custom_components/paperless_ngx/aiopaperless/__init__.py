@@ -17,6 +17,9 @@ from .exceptions import (
 )
 from .models import (
     Correspondent,
+    CustomField,
+    CustomFieldDataType,
+    CustomFieldInstance,
     DatabaseStatus,
     Document,
     DocumentFileTypeCount,
@@ -36,6 +39,7 @@ from .models import (
 )
 from .resources import (
     CorrespondentsResource,
+    CustomFieldsResource,
     DocumentsResource,
     DocumentTypesResource,
     NamedObjectsResource,
@@ -47,6 +51,10 @@ __all__ = [
     "API_VERSION",
     "Correspondent",
     "CorrespondentsResource",
+    "CustomField",
+    "CustomFieldDataType",
+    "CustomFieldInstance",
+    "CustomFieldsResource",
     "DatabaseStatus",
     "Document",
     "DocumentFileTypeCount",

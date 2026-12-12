@@ -4,6 +4,7 @@
     'data': dict({
       'inbox': dict({
         'documents': 3,
+        'documents_with_custom_fields': 2,
         'read_only_documents': 1,
       }),
       'statistics': dict({
@@ -67,6 +68,9 @@
           'sanity_check_status': 'OK',
         }),
       }),
+    }),
+    'due_date_field_id': None,
+    'options': dict({
     }),
     'pngx_version': '2.3.0',
   })

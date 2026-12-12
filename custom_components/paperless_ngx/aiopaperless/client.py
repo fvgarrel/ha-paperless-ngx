@@ -17,6 +17,7 @@ from .exceptions import PaperlessUnsupportedVersionError
 from .models import Profile, RemoteVersion, Statistics, SystemStatus, UiSettings
 from .resources import (
     CorrespondentsResource,
+    CustomFieldsResource,
     DocumentsResource,
     DocumentTypesResource,
     TagsResource,
@@ -75,6 +76,7 @@ class PaperlessClient:
         self._tags = TagsResource(self._transport)
         self._correspondents = CorrespondentsResource(self._transport)
         self._document_types = DocumentTypesResource(self._transport)
+        self._custom_fields = CustomFieldsResource(self._transport)
         self._api_version: int | None = None
         self._server_version: str | None = None
         self._profile: Profile | None = None
@@ -128,6 +130,11 @@ class PaperlessClient:
     def document_types(self) -> DocumentTypesResource:
         """Return the endpoints below /api/document_types/."""
         return self._document_types
+
+    @property
+    def custom_fields(self) -> CustomFieldsResource:
+        """Return the endpoints below /api/custom_fields/."""
+        return self._custom_fields
 
     async def initialize(self) -> None:
         """Check connection, credentials and the API version of the server.

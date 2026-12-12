@@ -1,0 +1,30 @@
+{
+    "count": 3,
+    "next": null,
+    "previous": null,
+    "results": [
+        {
+            "id": 2,
+            "name": "Amount",
+            "data_type": "monetary",
+            "extra_data": {
+                "default_currency": "EUR"
+            },
+            "document_count": 2
+        },
+        {
+            "id": 1,
+            "name": "Due date",
+            "data_type": "date",
+            "extra_data": null,
+            "document_count": 3
+        },
+        {
+            "id": 3,
+            "name": "Paid on",
+            "data_type": "date",
+            "extra_data": null,
+            "document_count": 0
+        }
+    ]
+}

@@ -1,7 +1,7 @@
 {
     "count": 3,
     "next": null,
-    "previous": "http://localhost:8000/api/documents/?fields=id%2Ctitle%2Ctags%2Ccorrespondent%2Cdocument_type%2Ccreated%2Cadded%2Carchive_serial_number%2Coriginal_file_name%2Cuser_can_change&is_in_inbox=true&ordering=-added&page_size=2",
+    "previous": "http://localhost:8000/api/documents/?fields=id%2Ctitle%2Ctags%2Ccorrespondent%2Cdocument_type%2Ccreated%2Cadded%2Carchive_serial_number%2Coriginal_file_name%2Ccustom_fields%2Cuser_can_change&is_in_inbox=true&ordering=-added&page_size=2",
     "results": [
         {
             "id": 1,
@@ -17,7 +17,8 @@
             "added": "2026-12-12T17:07:13.504692+01:00",
             "archive_serial_number": 42,
             "original_file_name": "strom.txt",
-            "user_can_change": true
+            "user_can_change": true,
+            "custom_fields": []
         }
     ]
 }

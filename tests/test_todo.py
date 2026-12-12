@@ -16,6 +16,7 @@ from pytest_homeassistant.common import (
 from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.paperless_ngx.aiopaperless import (
+    CustomFieldInstance,
     Document,
     PaperlessConnectionError,
     PaperlessError,
@@ -26,6 +27,7 @@ from custom_components.paperless_ngx.aiopaperless import (
     PaperlessResponseError,
     PaperlessValidationError,
 )
+from custom_components.paperless_ngx.const import CONF_DUE_DATE_FIELD_ID
 from custom_components.paperless_ngx.coordinator import (
     UPDATE_INTERVAL_INBOX,
     PaperlessInboxCoordinator,
@@ -34,10 +36,16 @@ from homeassistant.components.todo import (
     DOMAIN as TODO_DOMAIN,
     TodoItem,
     TodoItemStatus,
+    TodoListEntityFeature,
     TodoServices,
 )
 from homeassistant.components.todo.const import DATA_COMPONENT
-from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, Platform
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    ATTR_SUPPORTED_FEATURES,
+    STATE_UNAVAILABLE,
+    Platform,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
@@ -45,6 +53,8 @@ from homeassistant.helpers import entity_registry as er
 from . import setup_integration
 
 ENTITY_ID = "todo.paperless_ngx_inbox"
+
+WITH_DUE_DATES = pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD_ID: 1}])
 
 
 @pytest.fixture(autouse=True)
@@ -198,7 +208,7 @@ async def test_complete_item(
     await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
 
     mock_paperless.documents.update.assert_called_once_with(
-        1, title=None, remove_inbox_tags=True
+        1, title=None, tags=None, custom_fields=None, remove_inbox_tags=True
     )
     # The item shows as completed first, so the item completed trigger fires.
     completed = await client.receive_json()
@@ -224,7 +234,7 @@ async def test_complete_item_by_summary(
     await _update_item(hass, item="scan.pdf", status=TodoItemStatus.COMPLETED)
 
     mock_paperless.documents.update.assert_called_once_with(
-        3, title=None, remove_inbox_tags=True
+        3, title=None, tags=None, custom_fields=None, remove_inbox_tags=True
     )
 
 
@@ -242,7 +252,11 @@ async def test_rename_item(
         await _update_item(hass, item="1", rename="Electricity 12/2026")
 
         mock_paperless.documents.update.assert_called_once_with(
-            1, title="Electricity 12/2026", remove_inbox_tags=False
+            1,
+            title="Electricity 12/2026",
+            tags=None,
+            custom_fields=None,
+            remove_inbox_tags=False,
         )
         [item] = [item for item in await _items(hass_ws_client) if item["uid"] == "1"]
         assert item["summary"] == "Electricity 12/2026"
@@ -263,8 +277,29 @@ async def test_rename_and_complete_item(
     )
 
     mock_paperless.documents.update.assert_called_once_with(
-        1, title="Electricity", remove_inbox_tags=True
+        1, title="Electricity", tags=None, custom_fields=None, remove_inbox_tags=True
     )
+
+
+async def test_description_change_discarded(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """The item dialog sends the description, but changes to it are discarded."""
+    await setup_integration(hass, mock_config_entry)
+    [item] = [item for item in await _items(hass_ws_client) if item["uid"] == "1"]
+
+    await _update_item(hass, item="1", description="My notes")
+    mock_paperless.documents.update.assert_not_called()
+
+    await _update_item(hass, item="1", rename="Electricity", description="My notes")
+    mock_paperless.documents.update.assert_called_once_with(
+        1, title="Electricity", tags=None, custom_fields=None, remove_inbox_tags=False
+    )
+    [changed] = [item for item in await _items(hass_ws_client) if item["uid"] == "1"]
+    assert changed["description"] == item["description"]
 
 
 async def test_update_without_change(
@@ -300,8 +335,10 @@ async def test_reopen_item(
 
     mock_paperless.documents.get.assert_called_once_with(1)
     assert mock_paperless.documents.update.call_args_list == [
-        call(1, title=None, remove_inbox_tags=True),
-        call(1, title=None, tags=[3, 5, 1]),
+        call(1, title=None, tags=None, custom_fields=None, remove_inbox_tags=True),
+        call(
+            1, title=None, tags=[3, 5, 1], custom_fields=None, remove_inbox_tags=False
+        ),
     ]
     assert hass.states.get(ENTITY_ID).state == "3"
 
@@ -503,3 +540,246 @@ async def test_inbox_unavailable(
     await hass.async_block_till_done(wait_background_tasks=True)
 
     assert hass.states.get(ENTITY_ID).state == "3"
+
+
+async def test_no_due_dates_without_field(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Without a selected field, items have no due date and it cannot be set."""
+    await setup_integration(hass, mock_config_entry)
+
+    assert all("due" not in item for item in await _items(hass_ws_client))
+    features = hass.states.get(ENTITY_ID).attributes[ATTR_SUPPORTED_FEATURES]
+    assert not features & TodoListEntityFeature.SET_DUE_DATE_ON_ITEM
+    with pytest.raises(ServiceValidationError) as err:
+        await _update_item(hass, item="1", due_date="2026-12-31")
+    assert err.value.translation_key == "update_field_not_supported"
+    mock_paperless.custom_fields.list.assert_not_called()
+
+
+@WITH_DUE_DATES
+async def test_due_dates(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """The values of the selected field are the due dates of the items."""
+    documents = mock_paperless.documents.list.return_value
+    # A value that is no date is ignored.
+    documents[0] = replace(
+        documents[0], custom_fields=[CustomFieldInstance(field=1, value="soon")]
+    )
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert [item.get("due") for item in await _items(hass_ws_client)] == [
+        None,
+        "2026-12-20",
+        "2026-12-15",
+    ]
+    assert hass.states.get(ENTITY_ID).attributes[ATTR_SUPPORTED_FEATURES] == (
+        TodoListEntityFeature.UPDATE_TODO_ITEM
+        | TodoListEntityFeature.SET_DUE_DATE_ON_ITEM
+        | TodoListEntityFeature.SET_DESCRIPTION_ON_ITEM
+    )
+    mock_paperless.custom_fields.list.assert_called_once_with([1])
+
+
+@WITH_DUE_DATES
+async def test_set_due_date(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Setting a due date keeps the other custom fields of the document."""
+    await setup_integration(hass, mock_config_entry)
+    document = mock_paperless.documents.list.return_value[0]
+    # Meanwhile, the document got another custom field in Paperless-ngx.
+    amount = CustomFieldInstance(field=2, value="EUR12.00")
+    mock_paperless.documents.get.return_value = replace(
+        document, custom_fields=[amount]
+    )
+
+    with patch.object(PaperlessInboxCoordinator, "async_request_refresh"):
+        await _update_item(hass, item="3", due_date="2026-12-31")
+
+        mock_paperless.documents.get.assert_called_once_with(3)
+        mock_paperless.documents.update.assert_called_once_with(
+            3,
+            title=None,
+            tags=None,
+            custom_fields=[amount, CustomFieldInstance(field=1, value="2026-12-31")],
+            remove_inbox_tags=False,
+        )
+        [item] = [item for item in await _items(hass_ws_client) if item["uid"] == "3"]
+        assert item["due"] == "2026-12-31"
+
+
+@WITH_DUE_DATES
+async def test_change_due_date(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """Changing a due date replaces the value of the field."""
+    await setup_integration(hass, mock_config_entry)
+    document = mock_paperless.documents.list.return_value[2]
+    mock_paperless.documents.get.return_value = document
+
+    await _update_item(hass, item="1", due_date="2027-01-10")
+
+    mock_paperless.documents.update.assert_called_once_with(
+        1,
+        title=None,
+        tags=None,
+        custom_fields=[
+            CustomFieldInstance(field=3, value=None),
+            CustomFieldInstance(field=1, value="2027-01-10"),
+        ],
+        remove_inbox_tags=False,
+    )
+
+
+@WITH_DUE_DATES
+async def test_clear_due_date(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """Clearing a due date removes the field from the document."""
+    await setup_integration(hass, mock_config_entry)
+    mock_paperless.documents.get.return_value = (
+        mock_paperless.documents.list.return_value[2]
+    )
+
+    await _update_item(hass, item="1", due_date=None)
+
+    mock_paperless.documents.update.assert_called_once_with(
+        1,
+        title=None,
+        tags=None,
+        custom_fields=[CustomFieldInstance(field=3, value=None)],
+        remove_inbox_tags=False,
+    )
+
+
+@WITH_DUE_DATES
+async def test_same_due_date(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """Setting the current due date sends no request."""
+    await setup_integration(hass, mock_config_entry)
+
+    await _update_item(hass, item="1", due_date="2026-12-15")
+
+    mock_paperless.documents.get.assert_not_called()
+    mock_paperless.documents.update.assert_not_called()
+
+
+@WITH_DUE_DATES
+async def test_complete_and_set_due_date(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """Completing an item and setting its due date sends one change."""
+    await setup_integration(hass, mock_config_entry)
+    mock_paperless.documents.get.return_value = (
+        mock_paperless.documents.list.return_value[0]
+    )
+
+    await _update_item(
+        hass, item="3", due_date="2026-12-31", status=TodoItemStatus.COMPLETED
+    )
+
+    mock_paperless.documents.update.assert_called_once_with(
+        3,
+        title=None,
+        tags=None,
+        custom_fields=[CustomFieldInstance(field=1, value="2026-12-31")],
+        remove_inbox_tags=True,
+    )
+    assert hass.states.get(ENTITY_ID).state == "2"
+
+
+@WITH_DUE_DATES
+async def test_reopen_and_set_due_date(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """Reopening an item and setting its due date sends one change."""
+    await setup_integration(hass, mock_config_entry)
+    document = mock_paperless.documents.list.return_value[2]
+
+    with patch.object(PaperlessInboxCoordinator, "async_request_refresh"):
+        await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
+        mock_paperless.documents.get.return_value = replace(document, tags=[3])
+        await _update_item(
+            hass, item="1", status=TodoItemStatus.NEEDS_ACTION, due_date="2027-01-10"
+        )
+
+    mock_paperless.documents.get.assert_called_once_with(1)
+    assert mock_paperless.documents.update.call_args_list[1] == call(
+        1,
+        title=None,
+        tags=[3, 1],
+        custom_fields=[
+            CustomFieldInstance(field=3, value=None),
+            CustomFieldInstance(field=1, value="2027-01-10"),
+        ],
+        remove_inbox_tags=False,
+    )
+    assert hass.states.get(ENTITY_ID).state == "3"
+
+
+@WITH_DUE_DATES
+async def test_due_date_rejected_message(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """The nested errors of rejected custom fields are part of the message."""
+    await setup_integration(hass, mock_config_entry)
+    mock_paperless.documents.get.return_value = (
+        mock_paperless.documents.list.return_value[2]
+    )
+    mock_paperless.documents.update.side_effect = PaperlessValidationError(
+        errors={
+            "custom_fields": [
+                {},
+                {"field": ['Invalid pk "1" - object does not exist.']},
+            ]
+        }
+    )
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _update_item(hass, item="1", due_date="2027-01-10")
+
+    assert err.value.translation_placeholders == {
+        "document": "Electricity bill December",
+        "errors": 'custom_fields: field: Invalid pk "1" - object does not exist.',
+    }
+
+
+@WITH_DUE_DATES
+async def test_due_date_of_read_only_document(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """The due date of a document the user may not change cannot be set."""
+    await setup_integration(hass, mock_config_entry)
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _update_item(hass, item="2", due_date="2026-12-31")
+
+    assert err.value.translation_key == "document_read_only"
+    mock_paperless.documents.get.assert_not_called()

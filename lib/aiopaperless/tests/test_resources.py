@@ -4,6 +4,9 @@ from datetime import date, datetime, timedelta, timezone
 
 from aiopaperless import (
     Correspondent,
+    CustomField,
+    CustomFieldDataType,
+    CustomFieldInstance,
     Document,
     DocumentType,
     NamedObjectsResource,
@@ -19,7 +22,7 @@ import pytest
 
 DOCUMENT_FIELDS = (
     "id,title,tags,correspondent,document_type,created,added,"
-    "archive_serial_number,original_file_name,user_can_change"
+    "archive_serial_number,original_file_name,custom_fields,user_can_change"
 )
 CET = timezone(timedelta(hours=1))
 
@@ -58,8 +61,14 @@ async def test_documents_list(
         added=datetime(2026, 12, 12, 17, 7, 13, 504692, tzinfo=CET),
         archive_serial_number=42,
         original_file_name="strom.txt",
+        custom_fields=[],
         user_can_change=True,
     )
+    # A field can be on a document without a value.
+    assert documents[1].custom_fields == [
+        CustomFieldInstance(field=2, value="EUR89.90"),
+        CustomFieldInstance(field=1, value=None),
+    ]
     assert [request.query for request in paperless.requests] == [
         {
             "fields": DOCUMENT_FIELDS,
@@ -201,6 +210,51 @@ async def test_documents_update_title_and_tags(
     assert request.query == {"fields": DOCUMENT_FIELDS}
 
 
+async def test_documents_update_custom_fields(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """Custom fields are sent as a list that replaces those of the document."""
+    paperless.reply(
+        "/api/documents/1/",
+        load_fixture("paperless_3_6_document_patch.json"),
+        method="PATCH",
+    )
+
+    await client.documents.update(
+        1,
+        custom_fields=[
+            CustomFieldInstance(field=1, value="2026-12-31"),
+            CustomFieldInstance(field=2, value=None),
+        ],
+    )
+
+    [request] = paperless.requests
+    assert request.json() == {
+        "custom_fields": [
+            {"field": 1, "value": "2026-12-31"},
+            {"field": 2, "value": None},
+        ]
+    }
+    assert request.query == {"fields": DOCUMENT_FIELDS}
+
+
+async def test_documents_update_remove_all_custom_fields(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """An empty list of custom fields is sent, so all are removed."""
+    paperless.reply(
+        "/api/documents/1/",
+        load_fixture("paperless_3_6_document_patch.json"),
+        method="PATCH",
+    )
+
+    document = await client.documents.update(1, custom_fields=[])
+
+    assert document.custom_fields == []
+    [request] = paperless.requests
+    assert request.json() == {"custom_fields": []}
+
+
 async def test_documents_update_nothing(
     client: PaperlessClient, paperless: MockPaperless
 ) -> None:
@@ -284,7 +338,50 @@ async def test_document_types(
     assert await client.document_types.list([1]) == [DocumentType(id=1, name="Bill")]
 
 
-@pytest.mark.parametrize("resource", ["tags", "correspondents", "document_types"])
+async def test_custom_fields(client: PaperlessClient, paperless: MockPaperless) -> None:
+    """Custom fields are parsed with their data type from a real response."""
+    paperless.reply(
+        "/api/custom_fields/", load_fixture("paperless_3_6_custom_fields.json")
+    )
+
+    assert await client.custom_fields.list() == [
+        CustomField(id=2, name="Amount", data_type=CustomFieldDataType.MONETARY),
+        CustomField(id=1, name="Due date", data_type=CustomFieldDataType.DATE),
+        CustomField(id=3, name="Paid on", data_type=CustomFieldDataType.DATE),
+    ]
+
+
+async def test_custom_fields_unknown_data_type(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """A data type of a newer server does not break parsing."""
+    paperless.reply(
+        "/api/custom_fields/",
+        _page([{"id": 4, "name": "Location", "data_type": "geo"}]),
+    )
+
+    [field] = await client.custom_fields.list()
+
+    assert field.data_type is CustomFieldDataType.UNKNOWN
+
+
+async def test_custom_fields_forbidden(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """Listing custom fields without the permission to view them is refused."""
+    paperless.reply(
+        "/api/custom_fields/",
+        {"detail": "You do not have permission to perform this action."},
+        status=403,
+    )
+
+    with pytest.raises(PaperlessForbiddenError):
+        await client.custom_fields.list()
+
+
+@pytest.mark.parametrize(
+    "resource", ["tags", "correspondents", "document_types", "custom_fields"]
+)
 async def test_named_objects_without_ids(
     client: PaperlessClient, paperless: MockPaperless, resource: str
 ) -> None:

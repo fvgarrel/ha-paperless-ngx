@@ -32,8 +32,8 @@ async def main() -> None:
 | `documents.next_asn()` | `GET /api/documents/next_asn/` |
 | `documents.list(is_in_inbox=, ordering=)` | `GET /api/documents/`, all pages, only the fields of `Document` (no content) |
 | `documents.get(document_id)` | `GET /api/documents/<id>/` |
-| `documents.update(document_id, title=, tags=, remove_inbox_tags=)` | `PATCH /api/documents/<id>/`, sends only the given fields |
-| `tags.list(ids)`, `correspondents.list(ids)`, `document_types.list(ids)` | `GET /api/tags/`, `/api/correspondents/`, `/api/document_types/`, all pages, only the given IDs (`id__in`) if `ids` is given |
+| `documents.update(document_id, title=, tags=, custom_fields=, remove_inbox_tags=)` | `PATCH /api/documents/<id>/`, sends only the given fields; `custom_fields` replaces all custom fields of the document |
+| `tags.list(ids)`, `correspondents.list(ids)`, `document_types.list(ids)`, `custom_fields.list(ids)` | `GET /api/tags/`, `/api/correspondents/`, `/api/document_types/`, `/api/custom_fields/`, all pages, only the given IDs (`id__in`) if `ids` is given (custom fields need the permission to view them) |
 
 Every request sends `Accept: application/json; version=10`, so Paperless-ngx 3.0 or newer is required.
 `initialize()` raises `PaperlessUnsupportedVersionError` for older servers.

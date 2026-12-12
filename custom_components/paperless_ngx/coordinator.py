@@ -43,6 +43,7 @@ class PaperlessData:
     status: PaperlessStatusCoordinator
     next_asn: PaperlessAsnCoordinator
     inbox: PaperlessInboxCoordinator
+    due_date_field_id: int | None
 
 
 @dataclass(frozen=True, kw_only=True)

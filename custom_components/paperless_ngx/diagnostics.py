@@ -21,6 +21,8 @@ async def async_get_config_entry_diagnostics(
     inbox = entry.runtime_data.inbox.data_or_none
     return {
         "pngx_version": entry.runtime_data.status.api.server_version,
+        "options": dict(entry.options),
+        "due_date_field_id": entry.runtime_data.due_date_field_id,
         "data": {
             "statistics": statistics.to_dict(),
             "status": status.to_dict() if status is not None else None,
@@ -30,6 +32,9 @@ async def async_get_config_entry_diagnostics(
                     "read_only_documents": sum(
                         document.user_can_change is False
                         for document in inbox.documents
+                    ),
+                    "documents_with_custom_fields": sum(
+                        bool(document.custom_fields) for document in inbox.documents
                     ),
                 }
                 if inbox is not None

@@ -175,5 +175,37 @@
     "user_inactive_or_deleted": {
       "message": "Authentication failed. The user is inactive or has been deleted."
     }
+  },
+  "issues": {
+    "due_date_field_missing": {
+      "title": "Due date field not found",
+      "description": "The custom field selected for the due dates of {title} no longer exists or is no longer a date field. Until you select another date field or No field in the options of the Paperless-ngx entry, the inbox to-do list shows no due dates."
+    }
+  },
+  "options": {
+    "abort": {
+      "cannot_connect": "Failed to connect to Paperless-ngx.",
+      "custom_fields_forbidden": "The token does not have permission to view custom fields.",
+      "entry_not_loaded": "The options can only be changed while the entry is loaded.",
+      "unknown": "Unexpected error"
+    },
+    "step": {
+      "init": {
+        "data": {
+          "due_date_field_id": "Due date field"
+        },
+        "data_description": {
+          "due_date_field_id": "Custom field of type date that holds the due dates of the documents in the inbox to-do list. Changing a due date in the list changes this field, and clearing it removes the field from the document."
+        },
+        "title": "Paperless-ngx options"
+      }
+    }
+  },
+  "selector": {
+    "due_date_field_id": {
+      "options": {
+        "none": "No field"
+      }
+    }
   }
 }

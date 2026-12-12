@@ -10,6 +10,7 @@
       "added": "2026-12-12T17:07:15.026856+01:00",
       "archive_serial_number": null,
       "original_file_name": "scan.pdf",
+      "custom_fields": [],
       "user_can_change": true
     },
     {
@@ -22,6 +23,10 @@
       "added": "2026-12-11T09:30:00+01:00",
       "archive_serial_number": null,
       "original_file_name": "insurance.pdf",
+      "custom_fields": [
+        { "field": 2, "value": "EUR89.90" },
+        { "field": 1, "value": "2026-12-20" }
+      ],
       "user_can_change": false
     },
     {
@@ -34,6 +39,10 @@
       "added": "2026-12-02T08:15:00+01:00",
       "archive_serial_number": 42,
       "original_file_name": "electricity.pdf",
+      "custom_fields": [
+        { "field": 1, "value": "2026-12-15" },
+        { "field": 3, "value": null }
+      ],
       "user_can_change": true
     }
   ],
@@ -44,5 +53,10 @@
     { "id": 4, "name": "Insurance *2027*", "is_inbox_tag": false }
   ],
   "correspondents": [{ "id": 1, "name": "Stadtwerke" }],
-  "document_types": [{ "id": 1, "name": "Bill *2026*" }]
+  "document_types": [{ "id": 1, "name": "Bill *2026*" }],
+  "custom_fields": [
+    { "id": 1, "name": "Due date", "data_type": "date" },
+    { "id": 2, "name": "Amount", "data_type": "monetary" },
+    { "id": 3, "name": "Paid on", "data_type": "date" }
+  ]
 }
