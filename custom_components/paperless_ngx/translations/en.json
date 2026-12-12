@@ -1,6 +1,6 @@
 {
   "common": {
-    "open_document": "Open document in Paperless-ngx"
+    "open_document": "Open in Paperless-ngx"
   },
   "config": {
     "abort": {

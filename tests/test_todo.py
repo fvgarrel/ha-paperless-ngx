@@ -123,7 +123,7 @@ async def test_todo_items_without_names(
 
     items = await _items(hass_ws_client)
     assert items[2]["description"] == (
-        "[Open document in Paperless-ngx](http://paperless.example.com/documents/1/details)"
+        "[Open in Paperless-ngx](http://paperless.example.com/documents/1/details)"
     )
 
 
