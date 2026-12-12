@@ -447,6 +447,20 @@ async def test_bulk_without_condition(
     assert paperless.requests == []
 
 
+async def test_bulk_by_custom_field_condition(
+    client: PaperlessClient, paperless: MockPaperless, server: BulkServer
+) -> None:
+    """A condition on a custom field value restricts the query."""
+    result = await client.documents.where(
+        lambda d: ~d.custom_field(DUE).exists()
+    ).update(set_custom_fields={DUE: date(2026, 12, 31)})
+
+    assert result.document_ids == (3, 1, 2)
+    assert paperless.requests[0].query["custom_field_query"] == (
+        '["NOT",[7,"exists",true]]'
+    )
+
+
 async def test_bulk_all_documents(
     client: PaperlessClient, paperless: MockPaperless, server: BulkServer
 ) -> None:

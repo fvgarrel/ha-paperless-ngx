@@ -7,12 +7,24 @@ Paperless-ngx supports for it, and builds a Condition with the query
 parameters the server expects.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from typing import Final, Literal, Never, NoReturn, override
+import json
+import math
+from typing import Any, Final, Literal, Never, NoReturn, overload, override
 
-from .models import Correspondent, CustomField, DocumentType, HasId, Tag, id_of
+from .models import (
+    Correspondent,
+    CustomField,
+    CustomFieldDataType,
+    Document,
+    DocumentType,
+    HasId,
+    JsonValue,
+    Tag,
+    id_of,
+)
 
 # How a filter combines with another filter of the same query parameter:
 # - "single": the values must be equal.
@@ -21,7 +33,13 @@ from .models import Correspondent, CustomField, DocumentType, HasId, Tag, id_of
 # - "once": IDs one of which a list must contain; Paperless-ngx cannot express
 #   two of them, so they must be equal.
 # - "lower" and "upper": bounds of a range; the stricter bound is kept.
-type _Merge = Literal["single", "all", "any", "once", "lower", "upper"]
+# - "query": a custom field query; the queries are joined with AND.
+type _Merge = Literal["single", "all", "any", "once", "lower", "upper", "query"]
+
+# Query parameter of conditions on the values of custom fields.
+CUSTOM_FIELD_QUERY: Final = "custom_field_query"
+# Prefix of the sort keys of custom field values, followed by the field ID.
+CUSTOM_FIELD_ORDERING_PREFIX: Final = "custom_field_"
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,7 +60,8 @@ class Condition:
     """A filter of a query, built by the fields passed to where().
 
     Combine conditions with ``&``; several calls of where() do the same.
-    Paperless-ngx has no OR between filters, so there is no ``|``.
+    Paperless-ngx has no OR between filters, so there is no ``|``, except
+    for conditions on the values of custom fields (CustomFieldCondition).
     A condition has no truth value, so ``and`` and ``or`` raise TypeError.
     """
 
@@ -104,6 +123,10 @@ def compile_conditions(
 
 def _merge(old: Filter, new: Filter) -> Filter:
     """Return one filter that combines two filters of the same parameter."""
+    if old.merge == "query" and isinstance(old.value, str):
+        # Both are custom field queries built by CustomFieldCondition.
+        expression = _combine("AND", json.loads(old.value), json.loads(str(new.value)))
+        return replace(old, value=_dump(expression))
     if isinstance(old.value, tuple) and isinstance(new.value, tuple):
         if old.merge == "all":
             return replace(old, value=tuple(sorted({*old.value, *new.value})))
@@ -129,6 +152,15 @@ class Ordering:
 
     key: str
     descending: bool = False
+
+    @property
+    def exclusive(self) -> bool:
+        """Return whether Paperless-ngx can sort by the key only alone.
+
+        That is the value of a custom field, which the server recognizes by
+        the prefix of its key.
+        """
+        return self.key.startswith(CUSTOM_FIELD_ORDERING_PREFIX)
 
     @override
     def __str__(self) -> str:
@@ -576,6 +608,262 @@ class CustomFieldsField(_ObjectListField[CustomField]):
         super().__init__("custom_fields", "has_custom_fields")
 
 
+type _Expression = list[Any]
+
+# Operators of custom field queries that Paperless-ngx supports per data type.
+_BASIC: Final = frozenset({"exact", "in", "isnull", "exists"})
+_TEXT: Final = frozenset({"icontains", "istartswith", "iendswith"})
+_ARITHMETIC: Final = frozenset({"gt", "gte", "lt", "lte"})
+_CUSTOM_FIELD_OPERATORS: Final[Mapping[CustomFieldDataType, frozenset[str]]] = {
+    CustomFieldDataType.STRING: _BASIC | _TEXT,
+    CustomFieldDataType.URL: _BASIC | _TEXT,
+    CustomFieldDataType.LONG_TEXT: _BASIC | _TEXT,
+    CustomFieldDataType.DATE: _BASIC | _ARITHMETIC,
+    CustomFieldDataType.BOOLEAN: _BASIC,
+    CustomFieldDataType.INTEGER: _BASIC | _ARITHMETIC,
+    CustomFieldDataType.FLOAT: _BASIC | _ARITHMETIC,
+    CustomFieldDataType.MONETARY: _BASIC | _TEXT | _ARITHMETIC,
+    # exact and in take lists of document IDs, which conditions cannot build.
+    CustomFieldDataType.DOCUMENT_LINK: frozenset({"isnull", "exists", "contains"}),
+    CustomFieldDataType.SELECT: _BASIC,
+}
+
+# A value to compare the values of custom fields with; bool is an int.
+type CustomFieldQueryValue = str | int | float | date
+
+
+def _dump(expression: _Expression) -> str:
+    """Return a custom field query as the server expects it."""
+    return json.dumps(expression, separators=(",", ":"))
+
+
+def _is_logical(expression: _Expression, operator: str) -> bool:
+    """Return whether an expression joins others with an operator.
+
+    Logical expressions have two items, conditions on a field three.
+    """
+    return len(expression) == 2 and expression[0] == operator
+
+
+def _combine(operator: str, *expressions: _Expression) -> _Expression:
+    """Join custom field queries with AND or OR.
+
+    Joins of the same operator are not nested, and a query that is already
+    part of the join is left out, since the server limits the number of
+    conditions.
+    """
+    parts: list[_Expression] = []
+    for expression in expressions:
+        for part in (
+            expression[1] if _is_logical(expression, operator) else [expression]
+        ):
+            if part not in parts:
+                parts.append(part)
+    return parts[0] if len(parts) == 1 else [operator, parts]
+
+
+def _query_value(value: object) -> JsonValue:
+    """Return a value of a custom field query, with dates as ISO texts."""
+    if isinstance(value, datetime):
+        msg = f"Expected a date without a time, got {value!r}"
+        raise TypeError(msg)
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, float) and not math.isfinite(value):
+        msg = f"Expected a finite number, got {value!r}"
+        raise ValueError(msg)
+    if not isinstance(value, str | int | float):
+        msg = f"Expected a text, a number, a boolean or a date, got {value!r}"
+        raise TypeError(msg)
+    return value
+
+
+class CustomFieldCondition(Condition):
+    """A condition on the values of custom fields, built by custom_field().
+
+    Paperless-ngx evaluates these conditions as one custom field query, so
+    they can be joined with ``|`` (or) and negated with ``~``, unlike other
+    conditions. ``&`` with another condition on custom field values gives a
+    condition on custom field values, with other conditions a Condition.
+    """
+
+    __slots__ = ("_expression",)
+
+    def __init__(self, expression: _Expression) -> None:
+        """Initialize the condition with its custom field query."""
+        super().__init__(Filter(CUSTOM_FIELD_QUERY, _dump(expression), "query"))
+        self._expression = expression
+
+    @overload
+    def __and__(self, other: CustomFieldCondition) -> CustomFieldCondition: ...
+
+    @overload
+    def __and__(self, other: Condition) -> Condition: ...
+
+    @override
+    def __and__(self, other: Condition) -> Condition:
+        """Return a condition that requires both conditions."""
+        if isinstance(other, CustomFieldCondition):
+            return CustomFieldCondition(
+                _combine("AND", self._expression, other._expression)
+            )
+        return super().__and__(other)
+
+    def __or__(self, other: CustomFieldCondition) -> CustomFieldCondition:
+        """Return a condition that requires one of the conditions."""
+        if not isinstance(other, CustomFieldCondition):
+            return NotImplemented
+        return CustomFieldCondition(_combine("OR", self._expression, other._expression))
+
+    def __invert__(self) -> CustomFieldCondition:
+        """Return a condition that requires the condition not to be met.
+
+        Documents without the custom field meet the negated condition of a
+        value, for example ``~(d.custom_field(due) < date(2026, 1, 1))``.
+        """
+        if _is_logical(self._expression, "NOT"):
+            return CustomFieldCondition(self._expression[1])
+        return CustomFieldCondition(["NOT", self._expression])
+
+
+class CustomFieldValue:
+    """The value of a custom field on a document, from custom_field().
+
+    With a CustomField, the operators are checked against its data type,
+    and those Paperless-ngx does not support for it raise TypeError. With
+    an ID, the server checks them. The server also checks the values and
+    rejects those of the wrong type; texts also work for dates, such as
+    "today" since Paperless-ngx 3.4. A condition on a value matches neither
+    documents without the field nor documents with the field but without a
+    value; ``~`` and ``!=`` match both.
+    """
+
+    __slots__ = ("_data_type", "_id")
+
+    def __init__(self, custom_field: int | CustomField) -> None:
+        """Initialize the value of a custom field, by the field or its ID."""
+        self._id = id_of(custom_field)
+        self._data_type = (
+            custom_field.data_type if isinstance(custom_field, CustomField) else None
+        )
+
+    def _condition(self, operator: str, value: JsonValue) -> CustomFieldCondition:
+        """Return a condition with an operator of custom field queries."""
+        supported = (
+            None
+            if self._data_type is None
+            else _CUSTOM_FIELD_OPERATORS.get(self._data_type)
+        )
+        if supported is not None and operator not in supported:
+            msg = (
+                f"Paperless-ngx cannot filter custom fields of type "
+                f"{self._data_type} with {operator}"
+            )
+            raise TypeError(msg)
+        return CustomFieldCondition([self._id, operator, value])
+
+    @override
+    def __eq__(self, other: CustomFieldQueryValue) -> CustomFieldCondition:  # type: ignore[override]
+        """Match documents whose value of the field is the value.
+
+        Unlike equals() of other text fields, texts are compared with case.
+        """
+        return self._condition("exact", _query_value(other))
+
+    @override
+    def __ne__(self, other: CustomFieldQueryValue) -> CustomFieldCondition:  # type: ignore[override]
+        """Match documents with another value, without a value or without the field."""
+        return ~self.__eq__(other)
+
+    __hash__ = object.__hash__
+
+    def __bool__(self) -> NoReturn:  # pylint: disable=invalid-bool-returned
+        """Reject the use as a boolean, for example in ``a and b``."""
+        msg = "The value of a custom field has no truth value; build a condition"
+        raise TypeError(msg)
+
+    def __gt__(self, other: CustomFieldQueryValue) -> CustomFieldCondition:
+        """Match values greater than the value, or dates after the date."""
+        return self._condition("gt", _query_value(other))
+
+    def __ge__(self, other: CustomFieldQueryValue) -> CustomFieldCondition:
+        """Match values greater than or equal to the value."""
+        return self._condition("gte", _query_value(other))
+
+    def __lt__(self, other: CustomFieldQueryValue) -> CustomFieldCondition:
+        """Match values less than the value, or dates before the date."""
+        return self._condition("lt", _query_value(other))
+
+    def __le__(self, other: CustomFieldQueryValue) -> CustomFieldCondition:
+        """Match values less than or equal to the value."""
+        return self._condition("lte", _query_value(other))
+
+    def is_in(self, *values: CustomFieldQueryValue) -> CustomFieldCondition:
+        """Match values that are one of the values, such as select options.
+
+        Raises ValueError without values, which Paperless-ngx rejects.
+        """
+        if not values:
+            msg = "is_in() of a custom field needs at least one value"
+            raise ValueError(msg)
+        return self._condition("in", [_query_value(value) for value in values])
+
+    def contains(self, text: str) -> CustomFieldCondition:
+        """Match texts that contain the text, case-insensitively."""
+        return self._condition("icontains", _text_value(text))
+
+    def startswith(self, text: str) -> CustomFieldCondition:
+        """Match texts that start with the text, case-insensitively."""
+        return self._condition("istartswith", _text_value(text))
+
+    def endswith(self, text: str) -> CustomFieldCondition:
+        """Match texts that end with the text, case-insensitively."""
+        return self._condition("iendswith", _text_value(text))
+
+    def links_to(self, *documents: int | Document) -> CustomFieldCondition:
+        """Match document links that contain all of the documents.
+
+        Raises ValueError without documents.
+        """
+        if not documents:
+            msg = "links_to() needs at least one document"
+            raise ValueError(msg)
+        return self._condition("contains", list(_ids_of(documents)))
+
+    def is_null(self) -> CustomFieldCondition:
+        """Match documents that have the field without a value."""
+        return self._condition("isnull", True)
+
+    def is_not_null(self) -> CustomFieldCondition:
+        """Match documents that have the field with a value."""
+        return self._condition("isnull", False)
+
+    def exists(self) -> CustomFieldCondition:
+        """Match documents that have the field, with or without a value.
+
+        ``~d.custom_field(due).exists()`` matches documents without it.
+        """
+        return self._condition("exists", True)
+
+    def asc(self) -> Ordering:
+        """Sort by the value in ascending order.
+
+        Documents without the field come last. Documents with the field but
+        without a value sort as the database sorts empty values. Paperless-ngx
+        sorts by a custom field only as the only sort key.
+        """
+        return Ordering(f"{CUSTOM_FIELD_ORDERING_PREFIX}{self._id}")
+
+    def desc(self) -> Ordering:
+        """Sort by the value in descending order; see asc()."""
+        return Ordering(f"{CUSTOM_FIELD_ORDERING_PREFIX}{self._id}", descending=True)
+
+    @override
+    def __repr__(self) -> str:
+        """Return the type and the ID of the custom field."""
+        return f"{type(self).__name__}({self._id})"
+
+
 class NamedObjectFields:
     """Fields of correspondents, document types, custom fields and tags."""
 
@@ -611,3 +899,13 @@ class DocumentFields:
     archive_serial_number: Final = NumberField("archive_serial_number")
     # Documents with at least one inbox tag.
     is_in_inbox: Final = BoolField("is_in_inbox")
+
+    @staticmethod
+    def custom_field(custom_field: int | CustomField) -> CustomFieldValue:
+        """Return the value of a custom field, by the field or its ID.
+
+        Conditions on it can be joined with ``|`` and negated with ``~``,
+        for example ``(d.custom_field(due) < date.today()) |
+        ~d.custom_field(due).exists()``.
+        """
+        return CustomFieldValue(custom_field)
