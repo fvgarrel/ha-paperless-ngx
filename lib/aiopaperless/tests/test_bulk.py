@@ -1,5 +1,6 @@
 """Tests for bulk edits and deletes of the documents a query matches."""
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -38,14 +39,16 @@ def _page(results: list[Any], *, next_page: str | None = None) -> dict[str, Any]
     }
 
 
-def _task(task_id: str, status: str, error: str | None = None) -> dict[str, Any]:
+def _task(
+    task_id: str, status: str, result: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Return a task as the tasks endpoint of Paperless-ngx 3.6 sends it."""
     return {
         "id": 1,
         "task_id": task_id,
         "task_type": "bulk_update",
         "status": status,
-        "result_data": None if error is None else {"error_message": error},
+        "result_data": result,
     }
 
 
@@ -110,7 +113,11 @@ def server(paperless: MockPaperless) -> BulkServer:
 def sleep(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     """Wait for tasks without sleeping; returns the mock of asyncio.sleep."""
     mock = AsyncMock()
-    monkeypatch.setattr(aiopaperless.bulk, "asyncio", SimpleNamespace(sleep=mock))
+    monkeypatch.setattr(
+        aiopaperless.bulk,
+        "asyncio",
+        SimpleNamespace(sleep=mock, CancelledError=asyncio.CancelledError),
+    )
     return mock
 
 
@@ -400,7 +407,8 @@ async def test_bulk_ids_of_all_pages(
 ) -> None:
     """The IDs of every page of matches are sent, each once."""
     monkeypatch.setattr("aiopaperless.query.ID_PAGE_SIZE", 2)
-    server.matches = [5, 4, 3, 2, 1]
+    # A document with two matching tags is listed twice.
+    server.matches = [5, 4, 4, 3, 2, 1]
 
     result = await client.documents.where(
         lambda d: d.tags.name.contains("bill")
@@ -535,25 +543,42 @@ async def test_update_invalid_values(
 
 
 @pytest.mark.parametrize(
-    ("status", "error", "message"),
+    ("status", "result", "error", "message"),
     [
         (
             "failure",
+            {
+                "error_type": "PermissionDenied",
+                "error_message": "Insufficient permissions to execute bulk operation",
+            },
             "Insufficient permissions to execute bulk operation",
             "Task task-1 ended with status failure: Insufficient permissions",
         ),
-        ("revoked", None, "Task task-1 ended with status revoked$"),
+        (
+            "revoked",
+            {"reason": "Task revoked before completion."},
+            "Task revoked before completion.",
+            "Task task-1 ended with status revoked: Task revoked",
+        ),
+        (
+            "failure",
+            {"error_message": 5, "reason": ""},
+            None,
+            "Task task-1 ended with status failure$",
+        ),
+        ("revoked", None, None, "Task task-1 ended with status revoked$"),
     ],
 )
 async def test_task_fails(
     client: PaperlessClient,
     server: BulkServer,
     status: str,
+    result: dict[str, Any] | None,
     error: str | None,
     message: str,
 ) -> None:
     """A failed or revoked task raises PaperlessTaskError."""
-    server.statuses["task-1"] = [_task("task-1", status, error)]
+    server.statuses["task-1"] = [_task("task-1", status, result)]
 
     with pytest.raises(PaperlessTaskError, match=message) as err:
         await _inbox(client).delete()
@@ -568,7 +593,7 @@ async def test_later_operation_fails(
     client: PaperlessClient, paperless: MockPaperless, server: BulkServer
 ) -> None:
     """If a later bulk edit fails, a note names the earlier ones."""
-    server.statuses["task-3"] = [_task("task-3", "failure", "Boom")]
+    server.statuses["task-3"] = [_task("task-3", "failure", {"error_message": "Boom"})]
 
     with pytest.raises(PaperlessTaskError) as err:
         await _inbox(client).update(
@@ -576,8 +601,8 @@ async def test_later_operation_fails(
         )
 
     assert err.value.__notes__ == [
-        "modify_tags failed after set_correspondent, set_document_type, "
-        "which went through and is not undone"
+        "modify_tags did not finish; earlier bulk edits the server accepted "
+        "are not undone: set_correspondent, set_document_type"
     ]
     # Nothing is sent after the failure.
     assert server.sent == 3
@@ -619,8 +644,8 @@ async def test_bulk_edit_forbidden_after_first(
         await _inbox(client).update(correspondent=1, add_tags=[2])
 
     assert err.value.__notes__ == [
-        "modify_tags failed after set_correspondent, "
-        "which went through and is not undone"
+        "modify_tags did not finish; earlier bulk edits the server accepted "
+        "are not undone: set_correspondent"
     ]
 
 
@@ -689,17 +714,29 @@ async def test_tasks_unexpected_reply(
     ]
 
 
-async def test_task_error_without_message(
-    client: PaperlessClient, paperless: MockPaperless, server: BulkServer
+async def test_wait_cancelled(
+    client: PaperlessClient, server: BulkServer, sleep: AsyncMock
 ) -> None:
-    """A task without an error message fails with its status only."""
-    task = _task("task-1", "failure") | {"result_data": {"error_message": 5}}
-    paperless.reply("/api/tasks/", _page([task]))
+    """A timeout while waiting keeps the notes on the cancellation."""
 
-    with pytest.raises(PaperlessTaskError, match="status failure$") as err:
-        await _inbox(client).delete()
+    async def sleep_once(delay: float) -> None:
+        """Return the first time, then wait until cancelled."""
+        if sleep.await_count > 1:
+            await asyncio.Event().wait()
 
-    assert err.value.detail is None
+    sleep.side_effect = sleep_once
+
+    with pytest.raises(TimeoutError) as err:
+        async with asyncio.timeout(0.2):
+            await _inbox(client).update(correspondent=1, add_tags=[2])
+
+    cancelled = err.value.__cause__
+    assert isinstance(cancelled, asyncio.CancelledError)
+    assert cancelled.__notes__ == [
+        "Paperless-ngx queued modify_tags as task task-2, which may still run",
+        "modify_tags did not finish; earlier bulk edits the server accepted "
+        "are not undone: set_correspondent",
+    ]
 
 
 async def test_client_wait_for_task(
@@ -710,7 +747,7 @@ async def test_client_wait_for_task(
 ) -> None:
     """The client waits for tasks queued with wait=False."""
     server.statuses["abc"] = [_task("abc", "pending"), _task("abc", "success")]
-    server.statuses["def"] = [_task("def", "failure", "Boom")]
+    server.statuses["def"] = [_task("def", "failure", {"error_message": "Boom"})]
 
     await client.wait_for_task("abc")
     with pytest.raises(PaperlessTaskError, match="Boom"):

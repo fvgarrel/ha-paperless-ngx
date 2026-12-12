@@ -70,8 +70,10 @@ async def run_bulk_operations(
     """Send bulk edits for documents, one after the other.
 
     With wait, every queued task has to finish before the next bulk edit is
-    sent. Bulk edits that went through are not undone if a later one fails;
-    a note on the error names them.
+    sent. Bulk edits the server accepted are not undone if a later one fails.
+    Notes on the error name them, and a queued task whose wait failed; the
+    notes are also added if the wait is cancelled, for example by
+    asyncio.timeout(), which raises TimeoutError from the CancelledError.
     """
     task_ids: list[str] = []
     done: list[str] = []
@@ -83,7 +85,7 @@ async def run_bulk_operations(
                 task_ids.append(task_id)
                 if wait:
                     await wait_for_task(transport, task_id)
-        except PaperlessError as err:
+        except (PaperlessError, asyncio.CancelledError) as err:
             if task_id is not None and not isinstance(err, PaperlessTaskError):
                 err.add_note(
                     f"Paperless-ngx queued {operation.name} as task {task_id}, "
@@ -91,8 +93,8 @@ async def run_bulk_operations(
                 )
             if done:
                 err.add_note(
-                    f"{operation.name} failed after {', '.join(done)}, "
-                    "which went through and is not undone"
+                    f"{operation.name} did not finish; earlier bulk edits the "
+                    f"server accepted are not undone: {', '.join(done)}"
                 )
             raise
         done.append(operation.name)
@@ -159,8 +161,16 @@ async def _task_status(transport: Transport, task_id: str) -> tuple[str, str | N
         if not isinstance(status, str):
             msg = f"Expected the status of task {task_id}, got {status!r:.100}"
             raise PaperlessResponseError(msg)
-        result = item.get("result_data")
-        detail = result.get("error_message") if isinstance(result, dict) else None
-        return status, detail if isinstance(detail, str) else None
+        return status, _task_error(item.get("result_data"))
     msg = f"The server does not list task {task_id}"
     raise PaperlessResponseError(msg)
+
+
+def _task_error(result: object) -> str | None:
+    """Return the error message of a task, or why it was revoked."""
+    if not isinstance(result, dict):
+        return None
+    for key in ("error_message", "reason"):
+        if isinstance(message := result.get(key), str) and message:
+            return message
+    return None

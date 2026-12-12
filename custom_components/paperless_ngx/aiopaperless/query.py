@@ -5,20 +5,13 @@ it is awaited through count(), exists(), first() or to_list(), or iterated
 with ``async for``. Every method that changes a query returns a new one.
 """
 
-from collections.abc import (
-    AsyncGenerator,
-    AsyncIterator,
-    Callable,
-    Iterable,
-    Mapping,
-    Sequence,
-)
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable, Sequence
 from contextlib import aclosing
 import copy
 from dataclasses import dataclass
 from datetime import date
 from itertools import batched
-from typing import Any, Final, Literal, Self, override
+from typing import Any, Final, Literal, Protocol, Self, override
 
 from ._transport import Query as QueryParams, QueryValue, Transport
 from .bulk import UNSET, BulkOperation, BulkResult, Unset, run_bulk_operations
@@ -33,11 +26,14 @@ from .fields import (
     compile_conditions,
 )
 from .models import (
+    Correspondent,
     CustomField,
     Document,
+    DocumentType,
     HasId,
     JsonValue,
     PaperlessEntity,
+    Tag,
     custom_field_json,
     id_of,
     parse_model,
@@ -50,6 +46,20 @@ BULK_EDIT_PATH: Final = "documents/bulk_edit/"
 BULK_DELETE_PATH: Final = "documents/delete/"
 
 type OrderKey = Ordering | SortableField
+
+
+class SupportsItems[KeyT, ValueT](Protocol):
+    """A mapping that is only read through items(), such as a dict.
+
+    Unlike Mapping, it is covariant in its keys, so a dict keyed by IDs or
+    by custom fields fits a parameter that takes both.
+    """
+
+    def items(self) -> Iterable[tuple[KeyT, ValueT]]:
+        """Return the keys and values."""
+
+
+type CustomFieldValues = SupportsItems[int | CustomField, JsonValue | date]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -390,22 +400,22 @@ class DocumentQuery(Query[Document, DocumentFields]):
     async def update(
         self,
         *,
-        correspondent: int | HasId | Literal[Unset.UNSET] | None = UNSET,
-        document_type: int | HasId | Literal[Unset.UNSET] | None = UNSET,
-        storage_path: int | HasId | Literal[Unset.UNSET] | None = UNSET,
-        add_tags: Iterable[int | HasId] = (),
-        remove_tags: Iterable[int | HasId] = (),
-        set_custom_fields: Mapping[int | CustomField, JsonValue | date] | None = None,
+        correspondent: int | Correspondent | Literal[Unset.UNSET] | None = UNSET,
+        document_type: int | DocumentType | Literal[Unset.UNSET] | None = UNSET,
+        storage_path: int | Literal[Unset.UNSET] | None = UNSET,
+        add_tags: Iterable[int | Tag] = (),
+        remove_tags: Iterable[int | Tag] = (),
+        set_custom_fields: CustomFieldValues | None = None,
         remove_custom_fields: Iterable[int | CustomField] = (),
         wait: bool = True,
         all_documents: bool = False,
     ) -> BulkResult:
         """Change all matching documents on the server, without loading them.
 
-        correspondent, document_type and storage_path set the field to an ID
-        or an object with an ID, None clears it. add_tags and remove_tags add
-        and remove tags. set_custom_fields adds custom fields with their
-        values, or changes the values; a date becomes an ISO date text.
+        correspondent, document_type and storage_path set the field to an
+        object or its ID, None clears it. add_tags and remove_tags add and
+        remove tags. set_custom_fields adds custom fields with their values,
+        or changes the values; a date becomes an ISO date text.
         remove_custom_fields removes custom fields.
 
         The IDs of the matching documents are fetched first, so a query with
@@ -418,9 +428,12 @@ class DocumentQuery(Query[Document, DocumentFields]):
 
         Raises ValueError if nothing is changed, if a tag or custom field is
         both added and removed, or if the query has no condition, search or
-        limit, unless all_documents is True. Raises PaperlessForbiddenError,
-        and changes nothing, if the user may not change every matching
-        document.
+        limit, unless all_documents is True. The server rejects a bulk edit
+        with PaperlessForbiddenError if the user may not change every
+        matching document, and with PaperlessValidationError if one of them
+        was deleted after the IDs were fetched. Waiting needs the permission
+        to view tasks; without it, PaperlessForbiddenError has a note that
+        names the queued task.
         """
         operations = [
             BulkOperation(
@@ -489,8 +502,8 @@ class DocumentQuery(Query[Document, DocumentFields]):
         finished, unless wait is False, see update().
 
         Raises ValueError if the query has no condition, search or limit,
-        unless all_documents is True. Raises PaperlessForbiddenError, and
-        deletes nothing, if the user may not delete every matching document.
+        unless all_documents is True. Errors of the server are the same as
+        for update().
         """
         return await self._run_bulk(
             [BulkOperation(name="delete", path=BULK_DELETE_PATH)],
@@ -538,9 +551,7 @@ def _check_disjoint(kind: str, added: Iterable[int], removed: Iterable[int]) -> 
         raise ValueError(msg)
 
 
-def _custom_field_values(
-    values: Mapping[int | CustomField, JsonValue | date],
-) -> dict[int, JsonValue]:
+def _custom_field_values(values: CustomFieldValues) -> dict[int, JsonValue]:
     """Return the values of custom fields by field ID, as they are sent."""
     result: dict[int, JsonValue] = {}
     for field, value in values.items():

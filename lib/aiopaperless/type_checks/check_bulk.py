@@ -47,10 +47,29 @@ async def check_bulk(
     assert_type(await client.wait_for_task(result.task_ids[0]), None)
 
 
-async def check_bulk_errors(client: PaperlessClient, inbox: Tag) -> None:
+async def check_custom_field_values(
+    client: PaperlessClient, due: CustomField, by_field: dict[CustomField, date]
+) -> None:
+    """Custom field values can come from dicts keyed by IDs or by fields."""
+    query = client.documents.where(lambda d: d.is_in_inbox)
+    by_id: dict[int, str] = {due.id: "2026-12-31"}
+    await query.update(set_custom_fields=by_id)
+    await query.update(set_custom_fields=by_field)
+    await query.update(set_custom_fields={due: None, 8: [1]})
+    await query.update(remove_custom_fields=[due, 8])
+
+
+async def check_bulk_errors(
+    client: PaperlessClient, inbox: Tag, bank: Correspondent
+) -> None:
     """Wrong values and bulk edits of other collections do not type check."""
     query = client.documents.where(lambda d: d.is_in_inbox)
     await query.update(correspondent="bank")  # type: ignore[arg-type]
+    await query.update(correspondent=inbox)  # type: ignore[arg-type]
+    await query.update(document_type=inbox)  # type: ignore[arg-type]
+    await query.update(storage_path=inbox)  # type: ignore[arg-type]
+    await query.update(add_tags=[bank])  # type: ignore[list-item]
+    await query.update(remove_custom_fields=[inbox])  # type: ignore[list-item]
     await query.update(add_tags=inbox)  # type: ignore[arg-type]
     await query.update(set_custom_fields={"due": 1})  # type: ignore[dict-item]
     await query.update(set_custom_fields={1: {1, 2}})  # type: ignore[dict-item]

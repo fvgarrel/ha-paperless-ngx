@@ -159,37 +159,43 @@ async for document in client.documents.where(lambda d: d.is_in_inbox):
 `update()` and `delete()` change every document a query matches on the server, without loading the documents.
 
 ```python
-inbox_bills = client.documents.where(lambda d: d.is_in_inbox & (d.document_type == bill))
+inbox_bills = client.documents.where(
+    lambda d: d.is_in_inbox & (d.document_type == bill)
+)
 await inbox_bills.update(correspondent=bank, add_tags=[done], remove_tags=[inbox])
 await client.documents.where(lambda d: d.title.contains("draft")).delete()
 ```
 
 | Argument of `update()` | Paperless-ngx |
 | --- | --- |
-| `correspondent=`, `document_type=`, `storage_path=` (an ID, an object with an ID, or `None` to clear it) | `bulk_edit` with `set_correspondent`, `set_document_type`, `set_storage_path` |
+| `correspondent=`, `document_type=` (the object or its ID), `storage_path=` (its ID), `None` clears the field | `bulk_edit` with `set_correspondent`, `set_document_type`, `set_storage_path` |
 | `add_tags=[...]`, `remove_tags=[...]` | `bulk_edit` with `modify_tags` |
 | `set_custom_fields={field: value}`, `remove_custom_fields=[...]` | `bulk_edit` with `modify_custom_fields` |
 
 - The IDs of the matching documents are fetched first and sent with every bulk edit. Each bulk edit thus
   changes exactly the documents the query matched, even if an earlier one changed whether they match.
   `limit()` and `order_by()` work as in any query: `documents.order_by(...).limit(10).delete()` deletes ten
-  documents.
+  documents. If one of the documents is deleted after the IDs were fetched, the server rejects the bulk edit
+  with `PaperlessValidationError`.
 - A query without a condition, search or limit raises `ValueError`, so a forgotten `where()` cannot change
   every document. Pass `all_documents=True` if that is intended.
 - Since Paperless-ngx 3.5 the server runs a bulk edit as a task and answers right away. `update()` and
   `delete()` wait until the task has finished (they ask `GET /api/tasks/?task_id=` with a growing pause of
-  up to two seconds) and raise `PaperlessTaskError` if it failed. Waiting needs the permission to view tasks.
-  With `wait=False` they return as soon as the tasks are queued; `await client.wait_for_task(task_id)` waits
-  later. Paperless-ngx 3.4 and older make the change before they answer.
+  up to two seconds) and raise `PaperlessTaskError` if it failed. With `wait=False` they return as soon as
+  the tasks are queued; `await client.wait_for_task(task_id)` waits later. Paperless-ngx 3.4 and older make
+  the change before they answer.
+- Waiting needs the permission to view tasks. Without it, the first bulk edit is queued and runs, and waiting
+  raises `PaperlessForbiddenError` with a note that names the task; use `wait=False` for such users.
 - Both return a `BulkResult` with the IDs of the documents (`document_ids`) and of the tasks (`task_ids`).
 - Each kind of change is a bulk edit of its own, sent in the order of the table. They are not atomic: if one
-  fails, the earlier ones stay, and a note on the exception names them.
+  fails, the earlier ones stay, and a note on the exception names them. Another note names a queued task
+  whose wait failed.
 - The server checks that the user may change every matching document. If not, it rejects the bulk edit with
   `PaperlessForbiddenError` and changes nothing.
 - Values of custom fields are JSON values or dates, as in `set_custom_field()`. A tag or custom field that is
   both added and removed raises `ValueError`.
 - Wrap the call in `asyncio.timeout()` to limit the wait. A task that is still queued when the wait ends
-  runs anyway.
+  runs anyway. The notes are then on the `CancelledError`, the `__cause__` of the `TimeoutError`.
 
 ## Supported API
 
