@@ -55,10 +55,9 @@ jobs:
       - name: Run tests
         run: >-
           pytest
-          --cov=custom_components.paperless_ngx
-          --cov-report=term-missing
+          --cov
+          --cov-report=term
           --cov-report=xml
-          --cov-fail-under=95
       - uses: actions/upload-artifact@v7
         if: always()
         with:

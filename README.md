@@ -37,7 +37,7 @@ under your user profile.
 ```shell
 uv venv -p 3.14 .venv
 uv pip install -p .venv -r requirements_test.txt
-.venv/bin/pytest
+.venv/bin/pytest --cov   # fails below 95 % coverage
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/mypy custom_components
 ```
