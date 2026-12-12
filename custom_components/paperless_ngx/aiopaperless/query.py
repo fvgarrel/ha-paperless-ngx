@@ -149,6 +149,12 @@ class Query[ModelT: PaperlessEntity, FieldsT]:
             else:
                 msg = f"Cannot sort by {item!r}"
                 raise TypeError(msg)
+        if len(ordering) > 1 and any(item.exclusive for item in ordering):
+            msg = (
+                "Paperless-ngx sorts by a custom field only as the only sort key, "
+                f"got {', '.join(map(str, ordering))}"
+            )
+            raise ValueError(msg)
         return self._replace(_ordering=tuple(ordering))
 
     def limit(self, count: int) -> Self:

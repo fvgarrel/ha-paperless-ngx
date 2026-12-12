@@ -49,6 +49,8 @@ APIs, dependencies or recommended patterns), propose the change, but do not make
 - Collections are queried with lambdas: `client.documents.where(lambda d: ...)`.
   The fields of each model are in `fields.py` and offer only the filters and sorting the server supports for
   them; the query logic is in `query.py`. Keep queries typed: `lib/aiopaperless/type_checks` must pass mypy.
+  Only conditions on custom field values (`d.custom_field(...)`) have `|` and `~`, since the server evaluates
+  them as one `custom_field_query`.
 - Documents are changed by changing their fields and calling `save()` (`TrackedEntity` in `models.py`), which
   sends only the changed fields. In the integration, never change the documents of a coordinator in place:
   change a `copy.deepcopy()` of it, or load it with `documents.get()` first when a list (tags, custom fields)

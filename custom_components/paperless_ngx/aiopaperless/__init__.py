@@ -19,6 +19,8 @@ from .exceptions import (
 )
 from .fields import (
     Condition,
+    CustomFieldCondition,
+    CustomFieldValue,
     DocumentFields,
     NamedObjectFields,
     Ordering,
@@ -69,8 +71,10 @@ __all__ = [
     "Correspondent",
     "CorrespondentsResource",
     "CustomField",
+    "CustomFieldCondition",
     "CustomFieldDataType",
     "CustomFieldInstance",
+    "CustomFieldValue",
     "CustomFieldsResource",
     "DatabaseStatus",
     "Document",
