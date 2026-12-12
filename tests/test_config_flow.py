@@ -23,6 +23,9 @@ from homeassistant.data_entry_flow import FlowResultType
 
 from .const import USER_INPUT_ONE, USER_INPUT_REAUTH, USER_INPUT_TWO
 
+ENTRY_TITLE = "Jane @ paperless.example.com"
+NO_FIRST_NAME = {"email": "jane@example.com", "first_name": "", "last_name": "Doe"}
+
 
 @pytest.fixture(autouse=True)
 def mock_setup_entry() -> Generator[AsyncMock]:
@@ -33,7 +36,7 @@ def mock_setup_entry() -> Generator[AsyncMock]:
         yield mock_setup_entry
 
 
-async def test_full_config_flow(hass: HomeAssistant) -> None:
+async def test_full_config_flow(hass: HomeAssistant, mock_paperless: AsyncMock) -> None:
     """Test registering an integration and finishing flow works."""
 
     result = await hass.config_entries.flow.async_init(
@@ -50,9 +53,52 @@ async def test_full_config_flow(hass: HomeAssistant) -> None:
     )
 
     config_entry = result["result"]
-    assert config_entry.title == USER_INPUT_ONE[CONF_URL]
+    assert config_entry.title == ENTRY_TITLE
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert config_entry.data == USER_INPUT_ONE
+    mock_paperless.ui_settings.assert_not_called()
+
+
+@pytest.mark.parametrize("mock_profile_data", [NO_FIRST_NAME])
+async def test_config_flow_title_username(hass: HomeAssistant) -> None:
+    """Test the title uses the username if the user has no first name."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        USER_INPUT_ONE,
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "homeassistant @ paperless.example.com"
+
+
+@pytest.mark.parametrize("mock_profile_data", [NO_FIRST_NAME])
+@pytest.mark.parametrize(
+    "side_effect",
+    [PaperlessForbiddenError(), PaperlessConnectionError()],
+    ids=["forbidden", "cannot_connect"],
+)
+async def test_config_flow_title_host(
+    hass: HomeAssistant,
+    mock_paperless: AsyncMock,
+    side_effect: Exception,
+) -> None:
+    """Test the title is the host without first name and username."""
+    mock_paperless.ui_settings.side_effect = side_effect
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        USER_INPUT_ONE,
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "paperless.example.com"
+    assert result["data"] == USER_INPUT_ONE
 
 
 @pytest.mark.usefixtures("mock_setup_entry")
@@ -74,6 +120,7 @@ async def test_full_reauth_flow(
     assert result_configure["type"] is FlowResultType.ABORT
     assert result_configure["reason"] == "reauth_successful"
     assert mock_config_entry.data[CONF_API_KEY] == USER_INPUT_REAUTH[CONF_API_KEY]
+    assert mock_config_entry.title == "Paperless-ngx"
 
 
 @pytest.mark.usefixtures("mock_setup_entry")
@@ -96,6 +143,7 @@ async def test_full_reconfigure_flow(
     assert result_configure["type"] is FlowResultType.ABORT
     assert result_configure["reason"] == "reconfigure_successful"
     assert mock_config_entry.data == USER_INPUT_TWO
+    assert mock_config_entry.title == "Paperless-ngx"
 
 
 async def test_config_flow_invalid_url(hass: HomeAssistant) -> None:
@@ -172,7 +220,7 @@ async def test_config_flow_error_handling(
     )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == USER_INPUT_ONE[CONF_URL]
+    assert result["title"] == ENTRY_TITLE
     assert result["data"] == USER_INPUT_ONE
 
 

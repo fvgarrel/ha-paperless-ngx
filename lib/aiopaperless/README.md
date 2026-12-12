@@ -24,10 +24,11 @@ async def main() -> None:
 
 | Method | Endpoint |
 | --- | --- |
-| `initialize()` | `GET /api/profile/`, checks `X-Api-Version` and reads `X-Version` |
+| `initialize()` | `GET /api/profile/`, checks `X-Api-Version`, reads `X-Version` and keeps the profile in `profile` |
 | `statistics()` | `GET /api/statistics/` |
 | `system_status()` | `GET /api/status/` (needs the system status permission) |
 | `remote_version()` | `GET /api/remote_version/` |
+| `ui_settings()` | `GET /api/ui_settings/`, the only endpoint with the username (needs the permission to view UI settings) |
 | `documents.next_asn()` | `GET /api/documents/next_asn/` |
 
 Every request sends `Accept: application/json; version=10`, so Paperless-ngx 3.0 or newer is required.

@@ -1,0 +1,10 @@
+{
+  "email": "jane@example.com",
+  "password": "**********",
+  "first_name": "Jane",
+  "last_name": "Doe",
+  "auth_token": "s3cr3t-token",
+  "social_accounts": [],
+  "has_usable_password": true,
+  "is_mfa_enabled": false
+}

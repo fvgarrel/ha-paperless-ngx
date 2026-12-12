@@ -20,12 +20,15 @@ from .models import (
     DocumentFileTypeCount,
     MigrationStatus,
     PaperlessModel,
+    Profile,
     RemoteVersion,
     ServiceStatus,
     Statistics,
     StorageStatus,
     SystemStatus,
     SystemTasksStatus,
+    UiSettings,
+    UiSettingsUser,
 )
 from .resources import DocumentsResource
 
@@ -48,10 +51,13 @@ __all__ = [
     "PaperlessTimeoutError",
     "PaperlessUnsupportedVersionError",
     "PaperlessValidationError",
+    "Profile",
     "RemoteVersion",
     "ServiceStatus",
     "Statistics",
     "StorageStatus",
     "SystemStatus",
     "SystemTasksStatus",
+    "UiSettings",
+    "UiSettingsUser",
 ]
