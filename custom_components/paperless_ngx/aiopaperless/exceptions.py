@@ -74,3 +74,24 @@ class PaperlessValidationError(PaperlessResponseError):
         """Initialize the error with the errors by field."""
         super().__init__(message, status=status, detail=detail)
         self.errors: Mapping[str, Any] = errors or {}
+
+
+class PaperlessTaskError(PaperlessError):
+    """A task on the server, such as a bulk edit, failed or was revoked.
+
+    task_id is the ID of the task, task_status its final status, for
+    example ``failure``, and detail the error message of the server, if any.
+    """
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        task_id: str,
+        task_status: str,
+        detail: str | None = None,
+    ) -> None:
+        """Initialize the error with the task ID and status."""
+        super().__init__(message, detail=detail)
+        self.task_id = task_id
+        self.task_status = task_status

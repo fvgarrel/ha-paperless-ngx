@@ -7,6 +7,7 @@ import aiohttp
 from yarl import URL
 
 from ._transport import Transport
+from .bulk import wait_for_task
 from .const import (
     API_VERSION,
     DEFAULT_TIMEOUT,
@@ -196,6 +197,16 @@ class PaperlessClient:
         permission to view UI settings.
         """
         return await self._transport.get_model(UiSettings, "ui_settings/")
+
+    async def wait_for_task(self, task_id: str) -> None:
+        """Wait until a task on the server, such as a bulk edit, has finished.
+
+        Use it for the task IDs that update() or delete() of a document query
+        return with wait=False. Raises PaperlessTaskError if the task failed
+        or was revoked. Needs the permission to view tasks. Wrap it in
+        asyncio.timeout() to limit the wait.
+        """
+        await wait_for_task(self._transport, task_id)
 
     async def close(self) -> None:
         """Close the session if the client created it."""

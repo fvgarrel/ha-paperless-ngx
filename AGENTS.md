@@ -53,6 +53,9 @@ APIs, dependencies or recommended patterns), propose the change, but do not make
   sends only the changed fields. In the integration, never change the documents of a coordinator in place:
   change a `copy.deepcopy()` of it, or load it with `documents.get()` first when a list (tags, custom fields)
   changes, since lists are sent whole.
+- `update()` and `delete()` of a document query change all matches through the bulk edit endpoints
+  (`bulk.py`). They send the IDs of the matches, never the filters of the query, and refuse a query without
+  a condition unless `all_documents=True`.
 - Library tests run against the local mock server in `lib/aiopaperless/tests`. Integration tests mock
   `PaperlessClient`.
 

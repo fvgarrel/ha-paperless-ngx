@@ -1,5 +1,6 @@
 """Asynchronous client for the Paperless-ngx REST API."""
 
+from .bulk import BulkResult
 from .client import PaperlessClient
 from .const import API_VERSION
 from .exceptions import (
@@ -11,6 +12,7 @@ from .exceptions import (
     PaperlessInvalidTokenError,
     PaperlessNotFoundError,
     PaperlessResponseError,
+    PaperlessTaskError,
     PaperlessTimeoutError,
     PaperlessUnsupportedVersionError,
     PaperlessValidationError,
@@ -62,6 +64,7 @@ from .resources import (
 
 __all__ = [
     "API_VERSION",
+    "BulkResult",
     "Condition",
     "Correspondent",
     "CorrespondentsResource",
@@ -93,6 +96,7 @@ __all__ = [
     "PaperlessModel",
     "PaperlessNotFoundError",
     "PaperlessResponseError",
+    "PaperlessTaskError",
     "PaperlessTimeoutError",
     "PaperlessUnsupportedVersionError",
     "PaperlessValidationError",
