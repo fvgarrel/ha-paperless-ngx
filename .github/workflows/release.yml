@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build HACS zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set version in manifest from tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${TAG#v}"
+          jq --arg v "$version" '.version = $v' custom_components/paperless_ngx/manifest.json > manifest.tmp
+          mv manifest.tmp custom_components/paperless_ngx/manifest.json
+
+      - name: Create zip
+        working-directory: custom_components/paperless_ngx
+        run: zip -r "${GITHUB_WORKSPACE}/paperless_ngx.zip" . -x "__pycache__/*"
+
+      - name: Upload zip to release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: paperless_ngx.zip
