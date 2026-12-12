@@ -43,8 +43,7 @@ class Statistics(DataClassDictMixin):
     inbox_tag: int | None = None
     inbox_tags: list[int] | None = None
     document_file_type_counts: list[DocumentFileTypeCount] = field(default_factory=list)
-    # Paperless-ngx 2.x reports null when the user can see no documents.
-    character_count: int | None = None
+    character_count: int = 0
     tag_count: int = 0
     correspondent_count: int = 0
     document_type_count: int = 0

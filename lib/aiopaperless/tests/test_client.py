@@ -81,70 +81,39 @@ def test_repr_hides_token() -> None:
     assert "paperless.example.com" in text
 
 
-# ALLOWED_VERSIONS of Paperless-ngx 2.x (up to 2.20) and 3.x, and of a
-# possible future release that drops version 9.
-SERVER_VERSIONS = pytest.mark.parametrize(
-    ("allowed_versions", "expected"),
-    [
-        ([str(version) for version in range(1, 10)], 9),
-        (["9", "10"], 10),
-        (["10", "11"], 10),
-    ],
-    ids=["paperless_2", "paperless_3", "newer"],
-)
-
-
-@SERVER_VERSIONS
-async def test_initialize(
-    client: PaperlessClient,
-    paperless: MockPaperless,
-    allowed_versions: list[str],
-    expected: int,
-) -> None:
-    """initialize() picks the newest API version both sides support."""
-    paperless.allowed_versions = allowed_versions
-
+async def test_initialize(client: PaperlessClient, paperless: MockPaperless) -> None:
+    """initialize() checks the API version and stores the server version."""
     await client.initialize()
 
-    assert client.api_version == expected
-    assert client.server_version == "2.20.1"
+    assert client.api_version == 10
+    assert client.server_version == "3.6.0"
     [request] = paperless.requests
     assert request.path == "/api/"
-    assert request.headers["Accept"] == "application/json"
+    assert request.headers["Accept"] == f"application/json; version={API_VERSION}"
 
 
-@SERVER_VERSIONS
-async def test_requests_use_negotiated_version(
-    client: PaperlessClient,
-    paperless: MockPaperless,
-    allowed_versions: list[str],
-    expected: int,
-) -> None:
-    """Endpoint methods initialize the client and send the negotiated version."""
-    paperless.allowed_versions = allowed_versions
-    paperless.reply("/api/statistics/", load_fixture("statistics.json"))
-
-    await client.statistics()
-
-    [request] = paperless.endpoint_requests()
-    assert request.headers["Accept"] == f"application/json; version={expected}"
-
-
-async def test_initialize_once(
+async def test_initialize_newer_server(
     client: PaperlessClient, paperless: MockPaperless
 ) -> None:
-    """The API version is negotiated only once."""
-    paperless.reply("/api/documents/next_asn/", 5)
+    """A server that also supports newer API versions is accepted."""
+    paperless.allowed_versions = ["10", "11"]
 
     await client.initialize()
-    await client.next_asn()
-    await client.next_asn()
 
-    assert [request.path for request in paperless.requests] == [
-        "/api/",
-        "/api/documents/next_asn/",
-        "/api/documents/next_asn/",
-    ]
+    assert client.api_version == 11
+
+
+async def test_initialize_paperless_2(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """Paperless-ngx 2.x rejects API version 10 and is not supported."""
+    paperless.allowed_versions = [str(version) for version in range(1, 10)]
+
+    with pytest.raises(PaperlessUnsupportedVersionError) as exc_info:
+        await client.initialize()
+
+    assert exc_info.value.status == 406
+    assert client.api_version is None
 
 
 async def test_request_headers(
@@ -155,7 +124,7 @@ async def test_request_headers(
 
     await client.next_asn()
 
-    [request] = paperless.endpoint_requests()
+    [request] = paperless.requests
     assert request.method == "GET"
     assert request.path == "/api/documents/next_asn/"
     assert request.headers["Accept"] == f"application/json; version={API_VERSION}"
@@ -164,7 +133,7 @@ async def test_request_headers(
 
 @pytest.mark.parametrize(
     "headers",
-    [{}, {"X-Api-Version": "ten"}, {"X-Api-Version": "8"}],
+    [{}, {"X-Api-Version": "ten"}, {"X-Api-Version": "9"}],
     ids=["missing", "invalid", "too_old"],
 )
 async def test_initialize_unsupported_version(
@@ -216,20 +185,6 @@ async def test_statistics_without_inbox(
     assert statistics.documents_total == 3
     assert statistics.documents_inbox is None
     assert statistics.tag_count == 0
-
-
-async def test_statistics_without_documents(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """Paperless-ngx 2.x reports no character count without visible documents."""
-    data = load_fixture("statistics.json")
-    data |= {"documents_total": 0, "character_count": None}
-    paperless.reply("/api/statistics/", data)
-
-    statistics = await client.statistics()
-
-    assert statistics.documents_total == 0
-    assert statistics.character_count is None
 
 
 async def test_status(client: PaperlessClient, paperless: MockPaperless) -> None:

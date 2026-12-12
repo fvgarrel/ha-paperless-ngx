@@ -84,9 +84,10 @@ async def test_load_config_status_forbidden(
         (PaperlessForbiddenError(), ConfigEntryState.SETUP_ERROR, "forbidden"),
         (
             PaperlessUnsupportedVersionError(),
-            ConfigEntryState.SETUP_RETRY,
-            "cannot_connect",
+            ConfigEntryState.SETUP_ERROR,
+            "unsupported_version",
         ),
+        (PaperlessResponseError(), ConfigEntryState.SETUP_RETRY, "cannot_connect"),
     ],
 )
 async def test_setup_config_error_handling(

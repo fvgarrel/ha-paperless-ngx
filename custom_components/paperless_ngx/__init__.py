@@ -16,6 +16,7 @@ from .aiopaperless import (
     PaperlessError,
     PaperlessForbiddenError,
     PaperlessInactiveUserError,
+    PaperlessUnsupportedVersionError,
 )
 from .const import DOMAIN, LOGGER
 from .coordinator import (
@@ -109,6 +110,11 @@ async def _get_paperless_api(
         raise ConfigEntryError(
             translation_domain=DOMAIN,
             translation_key="forbidden",
+        ) from err
+    except PaperlessUnsupportedVersionError as err:
+        raise ConfigEntryError(
+            translation_domain=DOMAIN,
+            translation_key="unsupported_version",
         ) from err
     except PaperlessError as err:
         raise ConfigEntryNotReady(

@@ -1,7 +1,7 @@
 """Asynchronous client for the Paperless-ngx REST API."""
 
 from .client import PaperlessClient
-from .const import API_VERSION, MIN_API_VERSION
+from .const import API_VERSION
 from .exceptions import (
     PaperlessAuthenticationError,
     PaperlessConnectionError,
@@ -28,7 +28,6 @@ from .models import (
 
 __all__ = [
     "API_VERSION",
-    "MIN_API_VERSION",
     "DatabaseStatus",
     "DocumentFileTypeCount",
     "MigrationStatus",

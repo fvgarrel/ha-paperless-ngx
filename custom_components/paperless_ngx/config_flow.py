@@ -16,6 +16,7 @@ from .aiopaperless import (
     PaperlessError,
     PaperlessForbiddenError,
     PaperlessInactiveUserError,
+    PaperlessUnsupportedVersionError,
 )
 from .const import DOMAIN, LOGGER
 
@@ -152,6 +153,8 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
             errors[CONF_API_KEY] = "invalid_api_key"
         except PaperlessForbiddenError:
             errors[CONF_API_KEY] = "forbidden"
+        except PaperlessUnsupportedVersionError:
+            errors[CONF_URL] = "unsupported_version"
         except PaperlessError:
             errors[CONF_URL] = "cannot_connect"
         except Exception as err:  # noqa: BLE001

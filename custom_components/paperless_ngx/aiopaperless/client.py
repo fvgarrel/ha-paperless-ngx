@@ -20,7 +20,6 @@ from .const import (
     DETAIL_INVALID_TOKEN,
     HEADER_API_VERSION,
     HEADER_SERVER_VERSION,
-    MIN_API_VERSION,
 )
 from .exceptions import (
     PaperlessAuthenticationError,
@@ -64,8 +63,8 @@ class PaperlessClient:
     creates its own session and closes it in close() or at the end of an
     ``async with`` block.
 
-    The client negotiates the API version with the server in initialize().
-    Endpoint methods call initialize() themselves if it has not run yet.
+    Every request uses API version 10, which Paperless-ngx supports since 3.0.
+    initialize() checks that the server supports it.
     """
 
     def __init__(
@@ -102,7 +101,7 @@ class PaperlessClient:
 
     @property
     def api_version(self) -> int | None:
-        """Return the API version used for requests, known after initialize()."""
+        """Return the newest API version of the server, known after initialize()."""
         return self._api_version
 
     @property
@@ -111,18 +110,17 @@ class PaperlessClient:
         return self._server_version
 
     async def initialize(self) -> None:
-        """Check connection and credentials, and negotiate the API version.
+        """Check connection, credentials and the API version of the server.
 
-        The request goes out without an API version, so every server accepts
-        it. The server answers with the newest API version it supports; the
-        client then uses the newest version both sides support.
+        Raises PaperlessUnsupportedVersionError if the server does not
+        support API version 10, i.e. Paperless-ngx is older than 3.0.
         """
-        _, headers = await self._request("GET", "", api_version=None)
+        _, headers = await self._request("GET", "")
         raw_version = headers.get(HEADER_API_VERSION)
         if raw_version is None:
             msg = (
                 "The server did not report an API version; "
-                "it is not Paperless-ngx or older than 1.3"
+                "it is not Paperless-ngx or older than 3.0"
             )
             raise PaperlessUnsupportedVersionError(msg)
         try:
@@ -130,19 +128,14 @@ class PaperlessClient:
         except ValueError as err:
             msg = f"The server reported an invalid API version: {raw_version!r}"
             raise PaperlessUnsupportedVersionError(msg) from err
-        if api_version < MIN_API_VERSION:
+        if api_version < API_VERSION:
             msg = (
                 f"The server supports API version {api_version}, "
-                f"at least {MIN_API_VERSION} is required"
+                f"{API_VERSION} (Paperless-ngx 3.0) is required"
             )
             raise PaperlessUnsupportedVersionError(msg)
-        self._api_version = min(api_version, API_VERSION)
+        self._api_version = api_version
         self._server_version = headers.get(HEADER_SERVER_VERSION)
-        _LOGGER.debug(
-            "Server supports API version %s, using %s",
-            api_version,
-            self._api_version,
-        )
 
     async def statistics(self) -> Statistics:
         """Return document statistics visible to the user."""
@@ -158,7 +151,7 @@ class PaperlessClient:
 
     async def next_asn(self) -> int:
         """Return the next free archive serial number."""
-        data = await self._get("documents/next_asn/")
+        data, _ = await self._request("GET", "documents/next_asn/")
         if isinstance(data, bool) or not isinstance(data, int):
             msg = f"Expected an integer for the next ASN, got {data!r}"
             raise PaperlessResponseError(msg)
@@ -184,16 +177,9 @@ class PaperlessClient:
         """Close the session when leaving the async context."""
         await self.close()
 
-    async def _get(self, path: str) -> Any:
-        """Request an endpoint with the negotiated API version."""
-        if self._api_version is None:
-            await self.initialize()
-        data, _ = await self._request("GET", path, api_version=self._api_version)
-        return data
-
     async def _get_object(self, path: str) -> dict[str, Any]:
         """Request an endpoint that answers with a JSON object."""
-        data = await self._get(path)
+        data, _ = await self._request("GET", path)
         if not isinstance(data, dict):
             msg = f"Expected a JSON object from {path}, got {type(data).__name__}"
             raise PaperlessResponseError(msg)
@@ -210,22 +196,17 @@ class PaperlessClient:
             msg = f"Unexpected response for {model.__name__}: {err}"
             raise PaperlessResponseError(msg) from err
 
-    async def _request(
-        self, method: str, path: str, *, api_version: int | None
-    ) -> tuple[Any, Mapping[str, str]]:
-        """Send a request and return the decoded JSON body and the headers.
-
-        Without an API version, the server answers with its default version.
-        """
+    async def _request(self, method: str, path: str) -> tuple[Any, Mapping[str, str]]:
+        """Send a request and return the decoded JSON body and the headers."""
         if self._session is None:
             self._session = aiohttp.ClientSession()
             self._close_session = True
 
         url = self._base_url.join(URL(path))
-        accept = "application/json"
-        if api_version is not None:
-            accept = f"{accept}; version={api_version}"
-        headers = {"Accept": accept, "Authorization": f"Token {self._token}"}
+        headers = {
+            "Accept": f"application/json; version={API_VERSION}",
+            "Authorization": f"Token {self._token}",
+        }
         _LOGGER.debug("%s %s", method, url)
         try:
             async with asyncio.timeout(self._timeout):
@@ -241,7 +222,7 @@ class PaperlessClient:
             raise PaperlessConnectionError(msg) from err
 
         if response.status >= 400:
-            raise self._error_for(response.status, body, url, api_version)
+            raise self._error_for(response.status, body, url)
         if response.status >= 300:
             msg = (
                 f"Unexpected redirect ({response.status}) from {url}; "
@@ -258,9 +239,7 @@ class PaperlessClient:
         return data, response.headers
 
     @staticmethod
-    def _error_for(
-        status: int, body: bytes, url: URL, api_version: int | None
-    ) -> Exception:
+    def _error_for(status: int, body: bytes, url: URL) -> Exception:
         """Translate an HTTP error response into an exception."""
         detail = _detail(body)
         if detail == DETAIL_INVALID_TOKEN:
@@ -285,7 +264,8 @@ class PaperlessClient:
             )
         if status == 406:
             return PaperlessUnsupportedVersionError(
-                f"The server does not accept API version {api_version}",
+                f"The server does not accept API version {API_VERSION}; "
+                "Paperless-ngx 3.0 or newer is required",
                 status=status,
                 detail=detail,
             )

@@ -60,7 +60,7 @@ class MockPaperless:
     requests: list[web.Request] = field(default_factory=list)
     # ALLOWED_VERSIONS of the server; Paperless-ngx 3.x allows 9 and 10.
     allowed_versions: list[str] = field(default_factory=lambda: ["9", "10"])
-    server_version: str = "2.20.1"
+    server_version: str = "3.6.0"
     # Replaces the version headers the server sends, if set.
     version_headers: dict[str, str] | None = None
 
@@ -114,10 +114,6 @@ class MockPaperless:
             content_type="application/json",
             headers={**self._version_headers(request), **reply.headers},
         )
-
-    def endpoint_requests(self) -> list[web.Request]:
-        """Return the requests apart from the API root used by initialize()."""
-        return [request for request in self.requests if request.path != "/api/"]
 
 
 @pytest.fixture

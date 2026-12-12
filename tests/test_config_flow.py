@@ -11,6 +11,7 @@ from custom_components.paperless_ngx.aiopaperless import (
     PaperlessForbiddenError,
     PaperlessInactiveUserError,
     PaperlessInvalidTokenError,
+    PaperlessResponseError,
     PaperlessUnsupportedVersionError,
 )
 from custom_components.paperless_ngx.const import DOMAIN
@@ -132,7 +133,8 @@ async def test_config_flow_invalid_url(hass: HomeAssistant) -> None:
         (PaperlessInvalidTokenError(), {CONF_API_KEY: "invalid_api_key"}),
         (PaperlessInactiveUserError(), {CONF_API_KEY: "user_inactive_or_deleted"}),
         (PaperlessForbiddenError(), {CONF_API_KEY: "forbidden"}),
-        (PaperlessUnsupportedVersionError(), {CONF_URL: "cannot_connect"}),
+        (PaperlessUnsupportedVersionError(), {CONF_URL: "unsupported_version"}),
+        (PaperlessResponseError(), {CONF_URL: "cannot_connect"}),
         (Exception("BOOM!"), {"base": "unknown"}),
     ],
 )
@@ -181,7 +183,7 @@ async def test_config_flow_error_handling(
         (PaperlessInvalidTokenError(), {CONF_API_KEY: "invalid_api_key"}),
         (PaperlessInactiveUserError(), {CONF_API_KEY: "user_inactive_or_deleted"}),
         (PaperlessForbiddenError(), {CONF_API_KEY: "forbidden"}),
-        (PaperlessUnsupportedVersionError(), {CONF_URL: "cannot_connect"}),
+        (PaperlessUnsupportedVersionError(), {CONF_URL: "unsupported_version"}),
         (Exception("BOOM!"), {"base": "unknown"}),
     ],
 )
@@ -227,7 +229,7 @@ async def test_reauth_flow_error_handling(
         (PaperlessInvalidTokenError(), {CONF_API_KEY: "invalid_api_key"}),
         (PaperlessInactiveUserError(), {CONF_API_KEY: "user_inactive_or_deleted"}),
         (PaperlessForbiddenError(), {CONF_API_KEY: "forbidden"}),
-        (PaperlessUnsupportedVersionError(), {CONF_URL: "cannot_connect"}),
+        (PaperlessUnsupportedVersionError(), {CONF_URL: "unsupported_version"}),
         (Exception("BOOM!"), {"base": "unknown"}),
     ],
 )
