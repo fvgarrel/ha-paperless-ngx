@@ -2,17 +2,17 @@
 
 from unittest.mock import AsyncMock
 
-from pypaperless.exceptions import (
-    AsnRequestError,
-    InitializationError,
+import pytest
+from pytest_homeassistant.common import MockConfigEntry, patch
+
+from custom_components.paperless_ngx.aiopaperless import (
     PaperlessConnectionError,
     PaperlessForbiddenError,
-    PaperlessInactiveOrDeletedError,
+    PaperlessInactiveUserError,
     PaperlessInvalidTokenError,
+    PaperlessResponseError,
+    PaperlessUnsupportedVersionError,
 )
-import pytest
-from pytest_homeassistant.common import MockConfigEntry
-
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -42,7 +42,7 @@ async def test_load_config_entry_next_asn_unavailable(
     mock_paperless: AsyncMock,
 ) -> None:
     """Test integration setup succeeds when the initial ASN request fails."""
-    mock_paperless.documents.get_next_asn.side_effect = AsnRequestError
+    mock_paperless.documents.next_asn.side_effect = PaperlessResponseError
 
     await setup_integration(hass, mock_config_entry)
 
@@ -59,7 +59,7 @@ async def test_load_config_status_forbidden(
     mock_paperless: AsyncMock,
 ) -> None:
     """Test loading and unloading the integration."""
-    mock_paperless.status.side_effect = PaperlessForbiddenError
+    mock_paperless.system_status.side_effect = PaperlessForbiddenError
 
     await setup_integration(hass, mock_config_entry)
 
@@ -77,12 +77,17 @@ async def test_load_config_status_forbidden(
         (PaperlessConnectionError(), ConfigEntryState.SETUP_RETRY, "cannot_connect"),
         (PaperlessInvalidTokenError(), ConfigEntryState.SETUP_ERROR, "invalid_api_key"),
         (
-            PaperlessInactiveOrDeletedError(),
+            PaperlessInactiveUserError(),
             ConfigEntryState.SETUP_ERROR,
             "user_inactive_or_deleted",
         ),
         (PaperlessForbiddenError(), ConfigEntryState.SETUP_ERROR, "forbidden"),
-        (InitializationError(), ConfigEntryState.SETUP_RETRY, "cannot_connect"),
+        (
+            PaperlessUnsupportedVersionError(),
+            ConfigEntryState.SETUP_ERROR,
+            "unsupported_version",
+        ),
+        (PaperlessResponseError(), ConfigEntryState.SETUP_RETRY, "cannot_connect"),
     ],
 )
 async def test_setup_config_error_handling(
@@ -100,3 +105,17 @@ async def test_setup_config_error_handling(
 
     assert mock_config_entry.state is expected_state
     assert mock_config_entry.error_reason_translation_key == expected_error_key
+
+
+async def test_setup_invalid_url(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    """Test setup fails permanently for a URL the client rejects."""
+    with patch(
+        "custom_components.paperless_ngx.PaperlessClient",
+        side_effect=ValueError("Not an absolute http or https URL"),
+    ):
+        await setup_integration(hass, mock_config_entry)
+
+    assert mock_config_entry.state is ConfigEntryState.SETUP_ERROR
+    assert mock_config_entry.error_reason_translation_key == "cannot_connect"

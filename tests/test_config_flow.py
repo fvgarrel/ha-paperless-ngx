@@ -3,16 +3,17 @@
 from collections.abc import Generator
 from unittest.mock import AsyncMock
 
-from pypaperless.exceptions import (
-    InitializationError,
-    PaperlessConnectionError,
-    PaperlessForbiddenError,
-    PaperlessInactiveOrDeletedError,
-    PaperlessInvalidTokenError,
-)
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, patch
 
+from custom_components.paperless_ngx.aiopaperless import (
+    PaperlessConnectionError,
+    PaperlessForbiddenError,
+    PaperlessInactiveUserError,
+    PaperlessInvalidTokenError,
+    PaperlessResponseError,
+    PaperlessUnsupportedVersionError,
+)
 from custom_components.paperless_ngx.const import DOMAIN
 from homeassistant import config_entries
 from homeassistant.config_entries import SOURCE_USER
@@ -97,14 +98,43 @@ async def test_full_reconfigure_flow(
     assert mock_config_entry.data == USER_INPUT_TWO
 
 
+async def test_config_flow_invalid_url(hass: HomeAssistant) -> None:
+    """Test user step shows an error for a URL the client rejects."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_USER},
+    )
+
+    with patch(
+        "custom_components.paperless_ngx.config_flow.PaperlessClient",
+        side_effect=ValueError("Not an absolute http or https URL"),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={**USER_INPUT_ONE, CONF_URL: "paperless.example.com"},
+        )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    assert result["errors"] == {CONF_URL: "cannot_connect"}
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input=USER_INPUT_ONE,
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
 @pytest.mark.parametrize(
     ("side_effect", "expected_error"),
     [
         (PaperlessConnectionError(), {CONF_URL: "cannot_connect"}),
         (PaperlessInvalidTokenError(), {CONF_API_KEY: "invalid_api_key"}),
-        (PaperlessInactiveOrDeletedError(), {CONF_API_KEY: "user_inactive_or_deleted"}),
+        (PaperlessInactiveUserError(), {CONF_API_KEY: "user_inactive_or_deleted"}),
         (PaperlessForbiddenError(), {CONF_API_KEY: "forbidden"}),
-        (InitializationError(), {CONF_URL: "cannot_connect"}),
+        (PaperlessUnsupportedVersionError(), {CONF_URL: "unsupported_version"}),
+        (PaperlessResponseError(), {CONF_URL: "cannot_connect"}),
         (Exception("BOOM!"), {"base": "unknown"}),
     ],
 )
@@ -151,9 +181,9 @@ async def test_config_flow_error_handling(
     [
         (PaperlessConnectionError(), {CONF_URL: "cannot_connect"}),
         (PaperlessInvalidTokenError(), {CONF_API_KEY: "invalid_api_key"}),
-        (PaperlessInactiveOrDeletedError(), {CONF_API_KEY: "user_inactive_or_deleted"}),
+        (PaperlessInactiveUserError(), {CONF_API_KEY: "user_inactive_or_deleted"}),
         (PaperlessForbiddenError(), {CONF_API_KEY: "forbidden"}),
-        (InitializationError(), {CONF_URL: "cannot_connect"}),
+        (PaperlessUnsupportedVersionError(), {CONF_URL: "unsupported_version"}),
         (Exception("BOOM!"), {"base": "unknown"}),
     ],
 )
@@ -197,9 +227,9 @@ async def test_reauth_flow_error_handling(
     [
         (PaperlessConnectionError(), {CONF_URL: "cannot_connect"}),
         (PaperlessInvalidTokenError(), {CONF_API_KEY: "invalid_api_key"}),
-        (PaperlessInactiveOrDeletedError(), {CONF_API_KEY: "user_inactive_or_deleted"}),
+        (PaperlessInactiveUserError(), {CONF_API_KEY: "user_inactive_or_deleted"}),
         (PaperlessForbiddenError(), {CONF_API_KEY: "forbidden"}),
-        (InitializationError(), {CONF_URL: "cannot_connect"}),
+        (PaperlessUnsupportedVersionError(), {CONF_URL: "unsupported_version"}),
         (Exception("BOOM!"), {"base": "unknown"}),
     ],
 )

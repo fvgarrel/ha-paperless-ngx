@@ -4,9 +4,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import override
 
-from pypaperless.models import Statistic, Status
-from pypaperless.models.common import StatusType
-
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -19,6 +16,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util.unit_conversion import InformationConverter
 
+from .aiopaperless import ServiceStatus, Statistics, SystemStatus
 from .coordinator import (
     PaperlessAsnCoordinator,
     PaperlessConfigEntry,
@@ -31,6 +29,26 @@ from .entity import PaperlessEntity
 PARALLEL_UPDATES = 0
 
 
+SERVICE_STATE_OPTIONS = [
+    item.value.lower() for item in ServiceStatus if item is not ServiceStatus.UNKNOWN
+]
+
+
+def _service_state(status: ServiceStatus) -> str | None:
+    """Return the sensor state of a service, or None if it is unknown."""
+    return None if status is ServiceStatus.UNKNOWN else status.value.lower()
+
+
+def _gigabytes(size: int) -> float:
+    """Return a size in bytes as gigabytes, rounded to two decimals."""
+    return round(
+        InformationConverter().convert(
+            size, UnitOfInformation.BYTES, UnitOfInformation.GIGABYTES
+        ),
+        2,
+    )
+
+
 @dataclass(frozen=True, kw_only=True)
 class PaperlessEntityDescription[DataT](SensorEntityDescription):
     """Describes Paperless-ngx sensor entity."""
@@ -38,41 +56,41 @@ class PaperlessEntityDescription[DataT](SensorEntityDescription):
     value_fn: Callable[[DataT], StateType]
 
 
-SENSOR_STATISTICS: tuple[PaperlessEntityDescription[Statistic], ...] = (
-    PaperlessEntityDescription[Statistic](
+SENSOR_STATISTICS: tuple[PaperlessEntityDescription[Statistics], ...] = (
+    PaperlessEntityDescription[Statistics](
         key="documents_total",
         translation_key="documents_total",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda data: data.documents_total,
     ),
-    PaperlessEntityDescription[Statistic](
+    PaperlessEntityDescription[Statistics](
         key="documents_inbox",
         translation_key="documents_inbox",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda data: data.documents_inbox,
     ),
-    PaperlessEntityDescription[Statistic](
+    PaperlessEntityDescription[Statistics](
         key="characters_count",
         translation_key="characters_count",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda data: data.character_count,
         entity_registry_enabled_default=False,
     ),
-    PaperlessEntityDescription[Statistic](
+    PaperlessEntityDescription[Statistics](
         key="tag_count",
         translation_key="tag_count",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda data: data.tag_count,
         entity_registry_enabled_default=False,
     ),
-    PaperlessEntityDescription[Statistic](
+    PaperlessEntityDescription[Statistics](
         key="correspondent_count",
         translation_key="correspondent_count",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda data: data.correspondent_count,
         entity_registry_enabled_default=False,
     ),
-    PaperlessEntityDescription[Statistic](
+    PaperlessEntityDescription[Statistics](
         key="document_type_count",
         translation_key="document_type_count",
         state_class=SensorStateClass.MEASUREMENT,
@@ -81,173 +99,75 @@ SENSOR_STATISTICS: tuple[PaperlessEntityDescription[Statistic], ...] = (
     ),
 )
 
-SENSOR_STATUS: tuple[PaperlessEntityDescription[Status], ...] = (
-    PaperlessEntityDescription[Status](
+SENSOR_STATUS: tuple[PaperlessEntityDescription[SystemStatus], ...] = (
+    PaperlessEntityDescription[SystemStatus](
         key="storage_total",
         translation_key="storage_total",
         state_class=SensorStateClass.MEASUREMENT,
         device_class=SensorDeviceClass.DATA_SIZE,
         native_unit_of_measurement=UnitOfInformation.GIGABYTES,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=(
-            lambda data: (
-                round(
-                    InformationConverter().convert(
-                        data.storage.total,
-                        UnitOfInformation.BYTES,
-                        UnitOfInformation.GIGABYTES,
-                    ),
-                    2,
-                )
-                if data.storage is not None and data.storage.total is not None
-                else None
-            )
-        ),
+        value_fn=lambda data: _gigabytes(data.storage.total),
     ),
-    PaperlessEntityDescription[Status](
+    PaperlessEntityDescription[SystemStatus](
         key="storage_available",
         translation_key="storage_available",
         state_class=SensorStateClass.MEASUREMENT,
         device_class=SensorDeviceClass.DATA_SIZE,
         native_unit_of_measurement=UnitOfInformation.GIGABYTES,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=(
-            lambda data: (
-                round(
-                    InformationConverter().convert(
-                        data.storage.available,
-                        UnitOfInformation.BYTES,
-                        UnitOfInformation.GIGABYTES,
-                    ),
-                    2,
-                )
-                if data.storage is not None and data.storage.available is not None
-                else None
-            )
-        ),
+        value_fn=lambda data: _gigabytes(data.storage.available),
     ),
-    PaperlessEntityDescription[Status](
+    PaperlessEntityDescription[SystemStatus](
         key="database_status",
         translation_key="database_status",
         device_class=SensorDeviceClass.ENUM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        options=[
-            item.value.lower() for item in StatusType if item is not StatusType.UNKNOWN
-        ],
-        value_fn=(
-            lambda data: (
-                data.database.status.value.lower()
-                if (
-                    data.database is not None
-                    and data.database.status is not None
-                    and data.database.status is not StatusType.UNKNOWN
-                )
-                else None
-            )
-        ),
+        options=SERVICE_STATE_OPTIONS,
+        value_fn=lambda data: _service_state(data.database.status),
     ),
-    PaperlessEntityDescription[Status](
+    PaperlessEntityDescription[SystemStatus](
         key="index_status",
         translation_key="index_status",
         device_class=SensorDeviceClass.ENUM,
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
-        options=[
-            item.value.lower() for item in StatusType if item is not StatusType.UNKNOWN
-        ],
-        value_fn=(
-            lambda data: (
-                data.tasks.index_status.value.lower()
-                if (
-                    data.tasks is not None
-                    and data.tasks.index_status is not None
-                    and data.tasks.index_status is not StatusType.UNKNOWN
-                )
-                else None
-            )
-        ),
+        options=SERVICE_STATE_OPTIONS,
+        value_fn=lambda data: _service_state(data.tasks.index_status),
     ),
-    PaperlessEntityDescription[Status](
+    PaperlessEntityDescription[SystemStatus](
         key="classifier_status",
         translation_key="classifier_status",
         device_class=SensorDeviceClass.ENUM,
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
-        options=[
-            item.value.lower() for item in StatusType if item is not StatusType.UNKNOWN
-        ],
-        value_fn=(
-            lambda data: (
-                data.tasks.classifier_status.value.lower()
-                if (
-                    data.tasks is not None
-                    and data.tasks.classifier_status is not None
-                    and data.tasks.classifier_status is not StatusType.UNKNOWN
-                )
-                else None
-            )
-        ),
+        options=SERVICE_STATE_OPTIONS,
+        value_fn=lambda data: _service_state(data.tasks.classifier_status),
     ),
-    PaperlessEntityDescription[Status](
+    PaperlessEntityDescription[SystemStatus](
         key="celery_status",
         translation_key="celery_status",
         device_class=SensorDeviceClass.ENUM,
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
-        options=[
-            item.value.lower() for item in StatusType if item is not StatusType.UNKNOWN
-        ],
-        value_fn=(
-            lambda data: (
-                data.tasks.celery_status.value.lower()
-                if (
-                    data.tasks is not None
-                    and data.tasks.celery_status is not None
-                    and data.tasks.celery_status is not StatusType.UNKNOWN
-                )
-                else None
-            )
-        ),
+        options=SERVICE_STATE_OPTIONS,
+        value_fn=lambda data: _service_state(data.tasks.celery_status),
     ),
-    PaperlessEntityDescription[Status](
+    PaperlessEntityDescription[SystemStatus](
         key="redis_status",
         translation_key="redis_status",
         device_class=SensorDeviceClass.ENUM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        options=[
-            item.value.lower() for item in StatusType if item is not StatusType.UNKNOWN
-        ],
-        value_fn=(
-            lambda data: (
-                data.tasks.redis_status.value.lower()
-                if (
-                    data.tasks is not None
-                    and data.tasks.redis_status is not None
-                    and data.tasks.redis_status is not StatusType.UNKNOWN
-                )
-                else None
-            )
-        ),
+        options=SERVICE_STATE_OPTIONS,
+        value_fn=lambda data: _service_state(data.tasks.redis_status),
     ),
-    PaperlessEntityDescription[Status](
+    PaperlessEntityDescription[SystemStatus](
         key="sanity_check_status",
         translation_key="sanity_check_status",
         device_class=SensorDeviceClass.ENUM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        options=[
-            item.value.lower() for item in StatusType if item is not StatusType.UNKNOWN
-        ],
-        value_fn=(
-            lambda data: (
-                data.tasks.sanity_check_status.value.lower()
-                if (
-                    data.tasks is not None
-                    and data.tasks.sanity_check_status is not None
-                    and data.tasks.sanity_check_status is not StatusType.UNKNOWN
-                )
-                else None
-            )
-        ),
+        options=SERVICE_STATE_OPTIONS,
+        value_fn=lambda data: _service_state(data.tasks.sanity_check_status),
     ),
 )
 

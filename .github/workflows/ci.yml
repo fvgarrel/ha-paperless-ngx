@@ -42,6 +42,22 @@ jobs:
       - run: uv pip install -r requirements_test.txt
       - run: mypy custom_components
 
+  pylint:
+    name: Pylint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          activate-environment: true
+      - run: uv pip install -r requirements_test.txt
+      - run: pylint custom_components tests
+      - name: Run pylint on the client library tests
+        env:
+          PYTHONPATH: custom_components/paperless_ngx:lib/aiopaperless/tests
+        run: pylint lib/aiopaperless/tests
+
   tests:
     name: Pytest
     runs-on: ubuntu-latest
@@ -52,10 +68,17 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           activate-environment: true
       - run: uv pip install -r requirements_test.txt
-      - name: Run tests
+      - name: Run client library tests
+        run: >-
+          pytest -c lib/aiopaperless/pyproject.toml lib/aiopaperless/tests
+          --cov
+          --cov-report=
+          --cov-fail-under=0
+      - name: Run integration tests
         run: >-
           pytest
           --cov
+          --cov-append
           --cov-report=term
           --cov-report=xml
       - uses: actions/upload-artifact@v7

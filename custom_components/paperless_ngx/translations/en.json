@@ -8,6 +8,7 @@
       "forbidden": "The token does not have permission to access the API.",
       "invalid_api_key": "Invalid API key",
       "unknown": "Unexpected error",
+      "unsupported_version": "Paperless-ngx 3.0 or newer is required.",
       "user_inactive_or_deleted": "Authentication failed. The user is inactive or has been deleted."
     },
     "step": {
@@ -150,6 +151,9 @@
     },
     "unknown": {
       "message": "Unexpected error"
+    },
+    "unsupported_version": {
+      "message": "Paperless-ngx 3.0 or newer is required."
     },
     "user_inactive_or_deleted": {
       "message": "Authentication failed. The user is inactive or has been deleted."

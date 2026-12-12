@@ -4,19 +4,20 @@ from collections.abc import Mapping
 from typing import Any, override
 
 import probatio
-from pypaperless import Paperless
-from pypaperless.exceptions import (
-    InitializationError,
-    PaperlessConnectionError,
-    PaperlessForbiddenError,
-    PaperlessInactiveOrDeletedError,
-    PaperlessInvalidTokenError,
-)
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_API_KEY, CONF_URL, CONF_VERIFY_SSL
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .aiopaperless import (
+    PaperlessAuthenticationError,
+    PaperlessClient,
+    PaperlessConnectionError,
+    PaperlessError,
+    PaperlessForbiddenError,
+    PaperlessInactiveUserError,
+    PaperlessUnsupportedVersionError,
+)
 from .const import DOMAIN, LOGGER
 
 STEP_USER_DATA_SCHEMA = probatio.Schema(
@@ -131,26 +132,30 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _validate_input(self, user_input: dict[str, Any]) -> dict[str, str]:
         errors: dict[str, str] = {}
 
-        client = Paperless(  # type: ignore[abstract]
-            user_input[CONF_URL],
-            user_input[CONF_API_KEY],
-            session=async_get_clientsession(
-                self.hass, user_input.get(CONF_VERIFY_SSL, True)
-            ),
-        )
-
         try:
+            client = PaperlessClient(
+                user_input[CONF_URL],
+                user_input[CONF_API_KEY],
+                session=async_get_clientsession(
+                    self.hass, user_input.get(CONF_VERIFY_SSL, True)
+                ),
+            )
             await client.initialize()
             await client.statistics()  # test permissions on api
+        except ValueError:
+            # The URL is not an absolute http or https URL.
+            errors[CONF_URL] = "cannot_connect"
         except PaperlessConnectionError:
             errors[CONF_URL] = "cannot_connect"
-        except PaperlessInvalidTokenError:
-            errors[CONF_API_KEY] = "invalid_api_key"
-        except PaperlessInactiveOrDeletedError:
+        except PaperlessInactiveUserError:
             errors[CONF_API_KEY] = "user_inactive_or_deleted"
+        except PaperlessAuthenticationError:
+            errors[CONF_API_KEY] = "invalid_api_key"
         except PaperlessForbiddenError:
             errors[CONF_API_KEY] = "forbidden"
-        except InitializationError:
+        except PaperlessUnsupportedVersionError:
+            errors[CONF_URL] = "unsupported_version"
+        except PaperlessError:
             errors[CONF_URL] = "cannot_connect"
         except Exception as err:  # noqa: BLE001
             LOGGER.exception("Unexpected exception: %s", err)

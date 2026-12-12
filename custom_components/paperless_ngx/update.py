@@ -3,8 +3,6 @@
 from datetime import timedelta
 from typing import override
 
-from pypaperless.exceptions import PaperlessConnectionError
-
 from homeassistant.components.update import (
     UpdateDeviceClass,
     UpdateEntity,
@@ -13,6 +11,7 @@ from homeassistant.components.update import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .aiopaperless import PaperlessError
 from .const import LOGGER
 from .coordinator import PaperlessConfigEntry, PaperlessStatusCoordinator
 from .entity import PaperlessEntity
@@ -77,13 +76,13 @@ class PaperlessUpdate(PaperlessEntity[PaperlessStatusCoordinator], UpdateEntity)
         """Update the entity."""
         try:
             remote_version = await self.coordinator.api.remote_version()
-        except PaperlessConnectionError as err:
+        except PaperlessError as err:
             if self._remote_version_available:
                 LOGGER.warning("Could not fetch remote version: %s", err)
                 self._remote_version_available = False
             return
 
-        if remote_version.version is None or remote_version.version == "0.0.0":
+        if not remote_version.version or remote_version.version == "0.0.0":
             if self._remote_version_available:
                 LOGGER.warning("Remote version is not available or invalid")
                 self._remote_version_available = False

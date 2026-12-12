@@ -29,6 +29,6 @@ class PaperlessEntity[CoordinatorT: PaperlessCoordinator](
             entry_type=DeviceEntryType.SERVICE,
             identifiers={(DOMAIN, coordinator.config_entry.entry_id)},
             manufacturer="Paperless-ngx",
-            sw_version=coordinator.api.host_version,
-            configuration_url=coordinator.api.base_url,
+            sw_version=coordinator.api.server_version,
+            configuration_url=str(coordinator.api.server_url),
         )

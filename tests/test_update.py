@@ -1,10 +1,9 @@
 """Tests for Paperless-ngx update platform."""
 
+from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock
 
 from freezegun.api import FrozenDateTimeFactory
-from pypaperless.exceptions import PaperlessConnectionError
-from pypaperless.models import RemoteVersion
 import pytest
 from pytest_homeassistant.common import (
     MockConfigEntry,
@@ -14,6 +13,10 @@ from pytest_homeassistant.common import (
     snapshot_platform,
 )
 
+from custom_components.paperless_ngx.aiopaperless import (
+    PaperlessConnectionError,
+    RemoteVersion,
+)
 from custom_components.paperless_ngx.coordinator import UPDATE_INTERVAL_STATUS
 from custom_components.paperless_ngx.update import SCAN_INTERVAL
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, Platform
@@ -49,7 +52,9 @@ async def test_update_sensor_downgrade_upgrade(
     assert state.state == STATE_OFF
 
     # downgrade host version
-    mock_paperless.status.return_value.pngx_version = "2.2.0"
+    mock_paperless.system_status.return_value = replace(
+        mock_paperless.system_status.return_value, pngx_version="2.2.0"
+    )
     freezer.tick(UPDATE_INTERVAL_STATUS)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
@@ -58,7 +63,9 @@ async def test_update_sensor_downgrade_upgrade(
     assert state.state == STATE_ON
 
     # upgrade host version
-    mock_paperless.status.return_value.pngx_version = "2.3.0"
+    mock_paperless.system_status.return_value = replace(
+        mock_paperless.system_status.return_value, pngx_version="2.3.0"
+    )
     freezer.tick(UPDATE_INTERVAL_STATUS)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
@@ -73,7 +80,7 @@ async def test_update_sensor_status_unavailable_on_initial_refresh_failure(
     mock_paperless: AsyncMock,
 ) -> None:
     """Test the update entity remains unavailable without initial status data."""
-    mock_paperless.status.side_effect = PaperlessConnectionError
+    mock_paperless.system_status.side_effect = PaperlessConnectionError
 
     await setup_integration(hass, mock_config_entry)
 
@@ -88,7 +95,7 @@ async def test_update_sensor_status_unavailable_after_refresh_failure(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test stale status data is not reported after a coordinator failure."""
-    mock_paperless.status.side_effect = PaperlessConnectionError
+    mock_paperless.system_status.side_effect = PaperlessConnectionError
     freezer.tick(UPDATE_INTERVAL_STATUS)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
@@ -117,9 +124,7 @@ async def test_update_sensor_state_on_error(
 
     # recover from not auth errors
     mock_paperless.remote_version = AsyncMock(
-        return_value=RemoteVersion.create_with_data(
-            mock_paperless, data=mock_remote_version_data, fetched=True
-        )
+        return_value=RemoteVersion.from_dict(mock_remote_version_data)
     )
 
     freezer.tick(SCAN_INTERVAL)
@@ -144,9 +149,7 @@ async def test_update_sensor_version_unavailable(
 
     # set version unavailable
     mock_paperless.remote_version = AsyncMock(
-        return_value=RemoteVersion.create_with_data(
-            mock_paperless, data=mock_remote_version_data_unavailable, fetched=True
-        )
+        return_value=RemoteVersion.from_dict(mock_remote_version_data_unavailable)
     )
 
     freezer.tick(SCAN_INTERVAL)
