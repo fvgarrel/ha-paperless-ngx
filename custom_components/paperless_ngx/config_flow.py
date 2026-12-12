@@ -141,7 +141,6 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
                 ),
             )
             await client.initialize()
-            await client.statistics()  # test permissions on api
         except ValueError:
             # The URL is not an absolute http or https URL.
             errors[CONF_URL] = "cannot_connect"
