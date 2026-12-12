@@ -1,6 +1,6 @@
 # Paperless-ngx for Home Assistant
 
-Custom integration for [Paperless-ngx](https://docs.paperless-ngx.com/), distributed through HACS.
+Custom integration for [Paperless-ngx](https://docs.paperless-ngx.com/), distributed through the Home Assistant Marketplace.
 It provides sensors for document statistics and system status, plus an update entity for the
 Paperless-ngx server version.
 
@@ -10,11 +10,12 @@ entities when you switch to this version.
 
 ## Installation
 
-### HACS
+### Marketplace
 
-1. Open HACS in Home Assistant.
-2. Search for **Paperless-ngx** and install it.
-3. Restart Home Assistant.
+1. Open the Marketplace in Home Assistant.
+2. Add `fvgarrel/ha-paperless-ngx` as a custom repository with the category **Integration**.
+   Custom repositories need the Marketplace to be connected to GitHub.
+3. Install **Paperless-ngx** and restart Home Assistant.
 4. Go to **Settings → Devices & services → Add integration** and pick **Paperless-ngx**.
 
 ### Manual
@@ -44,7 +45,7 @@ uv pip install -p .venv -r requirements_test.txt
 
 ## Continuous integration
 
-- **Validate**: hassfest and the HACS action, on every PR, on `main` and nightly.
+- **Validate**: hassfest and the Marketplace repository validation, on every PR, on `main` and nightly.
 - **CI**: Ruff, mypy (strict, as in Core) and pytest with a coverage minimum of 95 %.
 - **Release**: publishing a GitHub release with a tag like `v0.2.0` writes that version into
-  `manifest.json` and attaches `paperless_ngx.zip`, which HACS installs.
+  `manifest.json` and attaches `paperless_ngx.zip`, which the Marketplace installs.
