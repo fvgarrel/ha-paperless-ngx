@@ -1,30 +1,27 @@
 """Endpoint groups of the Paperless-ngx client, such as client.documents."""
 
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Callable, Collection, Iterable
+from collections.abc import AsyncIterator, Callable
 import dataclasses
 from typing import Any, ClassVar, Final, override
 
-from ._transport import Transport, parse_model
+from ._transport import Transport
 from .exceptions import PaperlessResponseError
 from .fields import Condition, DocumentFields, NamedObjectFields, TagFields
 from .models import (
     Correspondent,
     CustomField,
-    CustomFieldInstance,
     Document,
     DocumentType,
     PaperlessEntity,
     Tag,
+    parse_model,
 )
 from .query import DocumentQuery, Endpoint, OrderKey, Query
 
 # The document endpoints can leave out fields. Requesting only the fields of
 # the model keeps the large content field out of the response.
-DOCUMENT_FIELD_NAMES: Final = tuple(
-    field.name for field in dataclasses.fields(Document)
-)
-DOCUMENT_FIELDS: Final = ",".join(DOCUMENT_FIELD_NAMES)
+DOCUMENT_FIELDS: Final = ",".join(field.name for field in dataclasses.fields(Document))
 
 
 class Resource:
@@ -182,59 +179,14 @@ class DocumentsResource(QueryResource[Document, DocumentFields, DocumentQuery]):
         return self.query().more_like(document)
 
     async def get(self, document_id: int) -> Document:
-        """Return one document. Raises PaperlessNotFoundError if it is unknown."""
-        return await self._transport.get_model(
-            Document, f"documents/{document_id}/", query={"fields": DOCUMENT_FIELDS}
-        )
+        """Return one document. Raises PaperlessNotFoundError if it is unknown.
 
-    async def update(
-        self,
-        document_id: int,
-        *,
-        title: str | None = None,
-        tags: Collection[int] | None = None,
-        custom_fields: Iterable[CustomFieldInstance] | None = None,
-        remove_inbox_tags: bool = False,
-    ) -> Document:
-        """Change fields of a document and return the changed document.
-
-        Only the given fields are sent; None leaves a field unchanged.
-        tags replaces all tags of the document. custom_fields replaces all
-        custom fields of the document: fields that are left out are removed
-        from it. Their values are sent as JSON, so a date is an ISO date text.
-        The server checks all given values again, so for example a document
-        link to a document the user may not change is rejected.
-        remove_inbox_tags removes every inbox tag and its child tags on the
-        server, except inbox tags that tags adds. Needs the permission to
-        change the document.
-
-        Raises ValueError if nothing would change.
+        Change its fields and call save() to change it on the server.
         """
-        body: dict[str, Any] = {}
-        if title is not None:
-            body["title"] = title
-        if tags is not None:
-            body["tags"] = list(tags)
-        if custom_fields is not None:
-            body["custom_fields"] = [
-                {"field": instance.field, "value": instance.value}
-                for instance in custom_fields
-            ]
-        if remove_inbox_tags:
-            body["remove_inbox_tags"] = True
-        if not body:
-            msg = "No field to update"
-            raise ValueError(msg)
-        # The server ignores written fields that are missing from "fields",
-        # such as the write-only remove_inbox_tags, so they are added to it.
-        written = [name for name in body if name not in DOCUMENT_FIELD_NAMES]
-        response = await self._transport.request(
-            "PATCH",
-            f"documents/{document_id}/",
-            query={"fields": ",".join([DOCUMENT_FIELDS, *written])},
-            json_body=body,
+        data = await self._transport.get_json(
+            f"documents/{document_id}/", query={"fields": DOCUMENT_FIELDS}
         )
-        return parse_model(Document, response.json())
+        return parse_model(Document, data, transport=self._transport)
 
     async def next_asn(self) -> int:
         """Return the next free archive serial number."""

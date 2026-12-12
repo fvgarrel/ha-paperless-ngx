@@ -32,6 +32,7 @@ from .models import (
     Document,
     DocumentFileTypeCount,
     DocumentType,
+    FieldChange,
     MigrationStatus,
     PaperlessEntity,
     PaperlessModel,
@@ -43,6 +44,7 @@ from .models import (
     SystemStatus,
     SystemTasksStatus,
     Tag,
+    TrackedEntity,
     UiSettings,
     UiSettingsUser,
 )
@@ -75,6 +77,7 @@ __all__ = [
     "DocumentType",
     "DocumentTypesResource",
     "DocumentsResource",
+    "FieldChange",
     "MigrationStatus",
     "NamedObjectFields",
     "NamedObjectsResource",
@@ -107,6 +110,7 @@ __all__ = [
     "Tag",
     "TagFields",
     "TagsResource",
+    "TrackedEntity",
     "UiSettings",
     "UiSettingsUser",
 ]

@@ -6,10 +6,9 @@ from dataclasses import dataclass
 import json
 import logging
 import socket
-from typing import Any
+from typing import Any, Self
 
 import aiohttp
-from mashumaro.exceptions import InvalidFieldValue, MissingField
 from yarl import URL
 
 from .const import API_VERSION, DETAIL_INACTIVE_USER, DETAIL_INVALID_TOKEN
@@ -26,7 +25,7 @@ from .exceptions import (
     PaperlessUnsupportedVersionError,
     PaperlessValidationError,
 )
-from .models import PaperlessModel
+from .models import PaperlessModel, parse_model
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -73,18 +72,6 @@ def encode_query(query: Query) -> dict[str, str]:
         else:
             encoded[key] = ",".join(str(item) for item in value)
     return encoded
-
-
-def parse_model[ModelT: PaperlessModel](model: type[ModelT], data: Any) -> ModelT:
-    """Build a model from a JSON object, or raise a response error."""
-    if not isinstance(data, dict):
-        msg = f"Expected a JSON object for {model.__name__}, got {type(data).__name__}"
-        raise PaperlessResponseError(msg)
-    try:
-        return model.from_dict(data)
-    except (MissingField, InvalidFieldValue) as err:
-        msg = f"Unexpected response for {model.__name__}: {err}"
-        raise PaperlessResponseError(msg) from err
 
 
 class Transport:
@@ -177,6 +164,10 @@ class Transport:
     ) -> ModelT:
         """Send a GET request and parse the JSON object into a model."""
         return parse_model(model, await self.get_json(path, query=query))
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> Self:
+        """Return the transport itself: copies of objects share the connection."""
+        return self
 
     async def close(self) -> None:
         """Close the session if the transport created it."""

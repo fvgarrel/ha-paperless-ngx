@@ -21,7 +21,6 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
 from .aiopaperless import (
-    CustomFieldInstance,
     Document,
     PaperlessAuthenticationError,
     PaperlessConnectionError,
@@ -260,23 +259,13 @@ class PaperlessInboxTodoListEntity(
                     return None
         return None
 
-    def _with_due(
-        self, custom_fields: list[CustomFieldInstance], due: date | None
-    ) -> list[CustomFieldInstance]:
-        """Return custom fields with the due date set, or removed if it is None."""
+    def _set_due(self, document: Document, due: date | None) -> None:
+        """Set the due date of a document, or remove it if it is None."""
         assert self._due_date_field_id is not None
-        result = [
-            instance
-            for instance in custom_fields
-            if instance.field != self._due_date_field_id
-        ]
-        if due is not None:
-            result.append(
-                CustomFieldInstance(
-                    field=self._due_date_field_id, value=due.isoformat()
-                )
-            )
-        return result
+        if due is None:
+            document.remove_custom_field(self._due_date_field_id)
+        else:
+            document.set_custom_field(self._due_date_field_id, due.isoformat())
 
     def _document(self, uid: str | None) -> Document:
         """Return the document of an item, or raise if it is not in the inbox."""
@@ -318,42 +307,31 @@ class PaperlessInboxTodoListEntity(
                 translation_placeholders={"document": self._summary(document)},
             )
 
-        documents = self.coordinator.api.documents
-        tags: list[int] | None = None
-        custom_fields: list[CustomFieldInstance] | None = None
-        if reopen or set_due:
-            # Start from the current document, so changes made meanwhile in
-            # Paperless-ngx are kept.
-            current = await self._async_request(document, documents.get(document.id))
-            if completion is not None and reopen:
-                # Add back the inbox tags that completing removed.
-                tags = [*current.tags, *(completion.removed_tags - set(current.tags))]
-            if set_due:
-                custom_fields = self._with_due(current.custom_fields, item.due)
-        changed = await self._async_request(
-            document,
-            documents.update(
-                document.id,
-                title=title,
-                tags=tags,
-                custom_fields=custom_fields,
-                remove_inbox_tags=complete,
-            ),
+        # Change the current document, so changes made meanwhile in
+        # Paperless-ngx are kept. The documents of the coordinator are never
+        # changed in place.
+        current = await self._async_request(
+            document, self.coordinator.api.documents.get(document.id)
         )
+        if title is not None:
+            current.title = title
+        if completion is not None and reopen:
+            # Add back the inbox tags that completing removed.
+            current.tags += sorted(completion.removed_tags - set(current.tags))
+        if set_due:
+            self._set_due(current, item.due)
+        await self._async_request(document, current.save(remove_inbox_tags=complete))
         if reopen:
             del self._completed[document.id]
         if complete:
             self._completed[document.id] = _Completion(
                 time=dt_util.now(),
-                removed_tags=frozenset(document.tags) - frozenset(changed.tags),
+                removed_tags=frozenset(document.tags) - frozenset(current.tags),
             )
 
         # Show the change at once: a refresh can be delayed by the cooldown
-        # of an earlier one. Responses to changes do not say whether the user
-        # may change the document, so that is kept.
-        self._replace_document(
-            replace(changed, user_can_change=document.user_can_change)
-        )
+        # of an earlier one.
+        self._replace_document(current)
         await self.coordinator.async_request_refresh()
         await self._statistics.async_request_refresh()
 

@@ -6,12 +6,10 @@ from aiopaperless import (
     Correspondent,
     CustomField,
     CustomFieldDataType,
-    CustomFieldInstance,
     DocumentType,
     PaperlessClient,
     PaperlessForbiddenError,
     PaperlessNotFoundError,
-    PaperlessValidationError,
     Tag,
 )
 from conftest import MockPaperless, load_fixture
@@ -58,135 +56,6 @@ async def test_documents_get_not_found(
 
     with pytest.raises(PaperlessNotFoundError):
         await client.documents.get(9)
-
-
-async def test_documents_update_remove_inbox_tags(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """Removing the inbox tags sends only that flag and lists it in fields."""
-    paperless.reply(
-        "/api/documents/1/",
-        load_fixture("paperless_3_6_document_patch.json"),
-        method="PATCH",
-    )
-
-    document = await client.documents.update(1, remove_inbox_tags=True)
-
-    assert document.tags == [3]
-    # PATCH responses carry the full permissions instead of user_can_change.
-    assert document.user_can_change is None
-    [request] = paperless.requests
-    assert request.method == "PATCH"
-    assert request.json() == {"remove_inbox_tags": True}
-    # The server ignores written fields that are not listed in fields.
-    assert request.query == {"fields": f"{DOCUMENT_FIELDS},remove_inbox_tags"}
-
-
-async def test_documents_update_title_and_tags(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """Title and tags are sent as given."""
-    paperless.reply(
-        "/api/documents/1/",
-        load_fixture("paperless_3_6_document_patch.json"),
-        method="PATCH",
-    )
-
-    await client.documents.update(1, title="Bill", tags=(3, 1))
-
-    [request] = paperless.requests
-    assert request.json() == {"title": "Bill", "tags": [3, 1]}
-    # Title and tags are fields of the model already.
-    assert request.query == {"fields": DOCUMENT_FIELDS}
-
-
-async def test_documents_update_custom_fields(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """Custom fields are sent as a list that replaces those of the document."""
-    paperless.reply(
-        "/api/documents/1/",
-        load_fixture("paperless_3_6_document_patch.json"),
-        method="PATCH",
-    )
-
-    await client.documents.update(
-        1,
-        custom_fields=[
-            CustomFieldInstance(field=1, value="2026-12-31"),
-            CustomFieldInstance(field=2, value=None),
-        ],
-    )
-
-    [request] = paperless.requests
-    assert request.json() == {
-        "custom_fields": [
-            {"field": 1, "value": "2026-12-31"},
-            {"field": 2, "value": None},
-        ]
-    }
-    assert request.query == {"fields": DOCUMENT_FIELDS}
-
-
-async def test_documents_update_remove_all_custom_fields(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """An empty list of custom fields is sent, so all are removed."""
-    paperless.reply(
-        "/api/documents/1/",
-        load_fixture("paperless_3_6_document_patch.json"),
-        method="PATCH",
-    )
-
-    document = await client.documents.update(1, custom_fields=[])
-
-    assert document.custom_fields == []
-    [request] = paperless.requests
-    assert request.json() == {"custom_fields": []}
-
-
-async def test_documents_update_nothing(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """An update without fields is rejected before any request."""
-    with pytest.raises(ValueError, match="No field"):
-        await client.documents.update(1)
-
-    assert paperless.requests == []
-
-
-async def test_documents_update_rejected(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """Field errors of a rejected update are available on the exception."""
-    paperless.reply(
-        "/api/documents/1/",
-        {"title": ["Ensure this field has no more than 128 characters."]},
-        method="PATCH",
-        status=400,
-    )
-
-    with pytest.raises(PaperlessValidationError) as err:
-        await client.documents.update(1, title="x" * 129)
-
-    assert err.value.errors == {
-        "title": ["Ensure this field has no more than 128 characters."]
-    }
-
-
-async def test_documents_update_forbidden(
-    client: PaperlessClient, paperless: MockPaperless
-) -> None:
-    """A document the user may not change raises PaperlessForbiddenError."""
-    paperless.reply(
-        "/api/documents/1/",
-        {"detail": "You do not have permission to perform this action."},
-        method="PATCH",
-        status=403,
-    )
-
-    with pytest.raises(PaperlessForbiddenError):
-        await client.documents.update(1, remove_inbox_tags=True)
 
 
 async def test_tags(client: PaperlessClient, paperless: MockPaperless) -> None:

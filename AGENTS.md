@@ -49,6 +49,9 @@ APIs, dependencies or recommended patterns), propose the change, but do not make
 - Collections are queried with lambdas: `client.documents.where(lambda d: ...)`.
   The fields of each model are in `fields.py` and offer only the filters and sorting the server supports for
   them; the query logic is in `query.py`. Keep queries typed: `lib/aiopaperless/type_checks` must pass mypy.
+- Documents are changed by changing their fields and calling `save()` (`TrackedEntity` in `models.py`), which
+  sends only the changed fields. In the integration, never change the documents of a coordinator in place:
+  load the document with `documents.get()`, change it and save it.
 - Library tests run against the local mock server in `lib/aiopaperless/tests`. Integration tests mock
   `PaperlessClient`.
 
