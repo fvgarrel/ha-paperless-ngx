@@ -1,6 +1,6 @@
 """Common fixtures for the Paperless-ngx tests."""
 
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Awaitable, Callable, Generator, Iterable
 from dataclasses import replace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
@@ -12,6 +12,9 @@ from yarl import URL
 from custom_components.paperless_ngx.aiopaperless import (
     Correspondent,
     CorrespondentsResource,
+    CustomField,
+    CustomFieldInstance,
+    CustomFieldsResource,
     Document,
     DocumentsResource,
     DocumentType,
@@ -119,6 +122,10 @@ def mock_paperless(
         paperless.document_types.list.return_value = [
             DocumentType.from_dict(item) for item in mock_inbox_data["document_types"]
         ]
+        paperless.custom_fields = create_autospec(CustomFieldsResource, instance=True)
+        paperless.custom_fields.list.return_value = [
+            CustomField.from_dict(item) for item in mock_inbox_data["custom_fields"]
+        ]
         paperless.statistics.return_value = Statistics.from_dict(mock_statistic_data)
         paperless.system_status.return_value = SystemStatus.from_dict(mock_status_data)
         paperless.remote_version.return_value = RemoteVersion.from_dict(
@@ -140,6 +147,7 @@ def _update_document(
         *,
         title: str | None = None,
         tags: list[int] | None = None,
+        custom_fields: Iterable[CustomFieldInstance] | None = None,
         remove_inbox_tags: bool = False,
     ) -> Document:
         document = next(
@@ -155,6 +163,9 @@ def _update_document(
             document,
             title=document.title if title is None else title,
             tags=new_tags,
+            custom_fields=(
+                document.custom_fields if custom_fields is None else list(custom_fields)
+            ),
             user_can_change=None,
         )
 
@@ -162,13 +173,20 @@ def _update_document(
 
 
 @pytest.fixture
-def mock_config_entry() -> MockConfigEntry:
+def mock_options() -> dict[str, Any]:
+    """Return the options of the mocked config entry."""
+    return {}
+
+
+@pytest.fixture
+def mock_config_entry(mock_options: dict[str, Any]) -> MockConfigEntry:
     """Return the default mocked config entry."""
     return MockConfigEntry(
         entry_id="0KLG00V55WEVTJ0CJHM0GADNGH",
         title="Paperless-ngx",
         domain=DOMAIN,
         data=USER_INPUT_ONE,
+        options=mock_options,
     )
 
 

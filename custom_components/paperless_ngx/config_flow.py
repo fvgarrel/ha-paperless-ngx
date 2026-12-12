@@ -5,11 +5,24 @@ from typing import Any, override
 
 import probatio
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
 from homeassistant.const import CONF_API_KEY, CONF_URL, CONF_VERIFY_SSL
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
 from .aiopaperless import (
+    CustomFieldDataType,
     PaperlessAuthenticationError,
     PaperlessClient,
     PaperlessConnectionError,
@@ -18,7 +31,8 @@ from .aiopaperless import (
     PaperlessInactiveUserError,
     PaperlessUnsupportedVersionError,
 )
-from .const import DOMAIN, LOGGER
+from .const import CONF_DUE_DATE_FIELD, DOMAIN, LOGGER
+from .coordinator import PaperlessConfigEntry
 
 STEP_USER_DATA_SCHEMA = probatio.Schema(
     {
@@ -28,9 +42,21 @@ STEP_USER_DATA_SCHEMA = probatio.Schema(
     }
 )
 
+# Value of the due date field option that selects no field.
+NO_FIELD = "none"
+
 
 class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Paperless-ngx."""
+
+    @staticmethod
+    @callback
+    @override
+    def async_get_options_flow(
+        config_entry: PaperlessConfigEntry,
+    ) -> PaperlessOptionsFlow:
+        """Create the options flow."""
+        return PaperlessOptionsFlow()
 
     @override
     async def async_step_user(
@@ -169,6 +195,59 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
             return client, {}
 
         return None, errors
+
+
+class PaperlessOptionsFlow(OptionsFlowWithReload):
+    """Handle the options of a Paperless-ngx entry."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Select the custom field with the due dates of documents."""
+        entry: PaperlessConfigEntry = self.config_entry
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="entry_not_loaded")
+
+        if user_input is not None:
+            field = user_input[CONF_DUE_DATE_FIELD]
+            return self.async_create_entry(
+                data={} if field == NO_FIELD else {CONF_DUE_DATE_FIELD: int(field)}
+            )
+
+        try:
+            fields = await entry.runtime_data.inbox.api.custom_fields.list()
+        except PaperlessForbiddenError:
+            return self.async_abort(reason="custom_fields_forbidden")
+        except PaperlessConnectionError:
+            return self.async_abort(reason="cannot_connect")
+        except PaperlessError:
+            return self.async_abort(reason="unknown")
+
+        options = [SelectOptionDict(value=NO_FIELD, label=NO_FIELD)] + [
+            SelectOptionDict(value=str(field.id), label=field.name)
+            for field in fields
+            if field.data_type is CustomFieldDataType.DATE
+        ]
+        selected = str(entry.options.get(CONF_DUE_DATE_FIELD, NO_FIELD))
+        if selected not in {option["value"] for option in options}:
+            # The selected field was deleted or is no date field anymore.
+            selected = NO_FIELD
+        return self.async_show_form(
+            step_id="init",
+            data_schema=probatio.Schema(
+                {
+                    probatio.Required(
+                        CONF_DUE_DATE_FIELD, default=selected
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=options,
+                            mode=SelectSelectorMode.DROPDOWN,
+                            translation_key=CONF_DUE_DATE_FIELD,
+                        )
+                    ),
+                }
+            ),
+        )
 
 
 async def _async_entry_title(client: PaperlessClient) -> str:

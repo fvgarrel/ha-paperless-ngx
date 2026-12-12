@@ -6,6 +6,8 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry, patch
 
 from custom_components.paperless_ngx.aiopaperless import (
+    CustomField,
+    CustomFieldDataType,
     PaperlessConnectionError,
     PaperlessForbiddenError,
     PaperlessInactiveUserError,
@@ -13,9 +15,11 @@ from custom_components.paperless_ngx.aiopaperless import (
     PaperlessResponseError,
     PaperlessUnsupportedVersionError,
 )
+from custom_components.paperless_ngx.const import CONF_DUE_DATE_FIELD, DOMAIN
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 
 from . import setup_integration
 
@@ -119,3 +123,117 @@ async def test_setup_invalid_url(
 
     assert mock_config_entry.state is ConfigEntryState.SETUP_ERROR
     assert mock_config_entry.error_reason_translation_key == "cannot_connect"
+
+
+ISSUE_ID = "due_date_field_missing_0KLG00V55WEVTJ0CJHM0GADNGH"
+
+
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 1}])
+async def test_due_date_field(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    issue_registry: ir.IssueRegistry,
+) -> None:
+    """A selected date field that exists is used and raises no issue."""
+    await setup_integration(hass, mock_config_entry)
+
+    assert mock_config_entry.runtime_data.due_date_field == 1
+    mock_paperless.custom_fields.list.assert_called_once_with([1])
+    assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is None
+
+
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 1}])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        [],
+        [CustomField(id=1, name="Due date", data_type=CustomFieldDataType.STRING)],
+    ],
+    ids=["deleted", "no_date_field"],
+)
+async def test_due_date_field_missing(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    issue_registry: ir.IssueRegistry,
+    fields: list[CustomField],
+) -> None:
+    """A missing field raises a repair issue that goes away with a new field."""
+    mock_paperless.custom_fields.list.return_value = fields
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert mock_config_entry.runtime_data.due_date_field is None
+    issue = issue_registry.async_get_issue(DOMAIN, ISSUE_ID)
+    assert issue is not None
+    assert issue.translation_key == "due_date_field_missing"
+    assert issue.translation_placeholders == {"title": "Paperless-ngx"}
+    assert not issue.is_fixable
+
+    # Another field is selected in the options, which reloads the entry.
+    mock_paperless.custom_fields.list.return_value = [
+        CustomField(id=3, name="Paid on", data_type=CustomFieldDataType.DATE)
+    ]
+    hass.config_entries.async_update_entry(
+        mock_config_entry, options={CONF_DUE_DATE_FIELD: 3}
+    )
+    await hass.config_entries.async_reload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert mock_config_entry.runtime_data.due_date_field == 3
+    assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is None
+
+
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 1}])
+async def test_due_date_field_issue_removed_without_field(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    issue_registry: ir.IssueRegistry,
+) -> None:
+    """Selecting no field removes the issue about a missing field."""
+    mock_paperless.custom_fields.list.return_value = []
+    await setup_integration(hass, mock_config_entry)
+    assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is not None
+
+    hass.config_entries.async_update_entry(mock_config_entry, options={})
+    await hass.config_entries.async_reload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is None
+
+
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 1}])
+async def test_due_date_field_not_checked(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    issue_registry: ir.IssueRegistry,
+) -> None:
+    """A field that cannot be checked is kept, as documents carry its values."""
+    mock_paperless.custom_fields.list.side_effect = PaperlessForbiddenError
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert mock_config_entry.runtime_data.due_date_field == 1
+    assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is None
+
+
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 1}])
+async def test_remove_entry_removes_issue(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+    issue_registry: ir.IssueRegistry,
+) -> None:
+    """Removing the entry removes its repair issue."""
+    mock_paperless.custom_fields.list.return_value = []
+    await setup_integration(hass, mock_config_entry)
+    assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is not None
+
+    await hass.config_entries.async_remove(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert issue_registry.async_get_issue(DOMAIN, ISSUE_ID) is None

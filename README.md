@@ -41,6 +41,14 @@ Installing this custom integration overrides the built-in one, because both use 
 You need the URL of your Paperless-ngx instance and an API token. You can create a token in Paperless-ngx
 under your user profile.
 
+### Options
+
+Open the entry under **Settings → Devices & services → Paperless-ngx** and select **Configure**.
+
+| Option | Description |
+| --- | --- |
+| Due date field | A custom field of the type date in Paperless-ngx. Its values are the due dates of the items in the inbox to-do list, and changing a due date in the list changes the field. Listing the fields needs the permission to view custom fields. Default: no field |
+
 ## Development
 
 ```shell

@@ -2,7 +2,7 @@
 
 from collections.abc import Coroutine, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 import re
 from typing import Any, override
 
@@ -21,6 +21,7 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
 from .aiopaperless import (
+    CustomFieldInstance,
     Document,
     PaperlessAuthenticationError,
     PaperlessConnectionError,
@@ -69,7 +70,9 @@ async def async_setup_entry(
     async_add_entities(
         [
             PaperlessInboxTodoListEntity(
-                entry.runtime_data.inbox, entry.runtime_data.statistics
+                entry.runtime_data.inbox,
+                entry.runtime_data.statistics,
+                entry.runtime_data.due_date_field,
             )
         ]
     )
@@ -105,19 +108,32 @@ class PaperlessInboxTodoListEntity(
 
     Completing an item removes all inbox tags from the document. The item
     shows as completed until the next refresh, which no longer lists the
-    document.
-    """
+    document. If a custom field for due dates is selected, its values are
+    the due dates of the items and can be changed.
 
-    _attr_supported_features = TodoListEntityFeature.UPDATE_TODO_ITEM
+    The description is generated, so changes to it are discarded. The list
+    still reports that descriptions can be set: the item dialog of the
+    frontend sends the description with every change, and Home Assistant
+    rejects that for lists without the feature, so renaming in the dialog
+    would fail.
+    """
 
     def __init__(
         self,
         coordinator: PaperlessInboxCoordinator,
         statistics: PaperlessStatisticCoordinator,
+        due_date_field: int | None,
     ) -> None:
         """Initialize the inbox to-do list."""
         super().__init__(coordinator, INBOX_DESCRIPTION)
         self._statistics = statistics
+        self._due_date_field = due_date_field
+        self._attr_supported_features = (
+            TodoListEntityFeature.UPDATE_TODO_ITEM
+            | TodoListEntityFeature.SET_DESCRIPTION_ON_ITEM
+        )
+        if due_date_field is not None:
+            self._attr_supported_features |= TodoListEntityFeature.SET_DUE_DATE_ON_ITEM
         self._completed: dict[int, _Completion] = {}
         self._language: str | None = None
         self._link_text = LINK_TEXT_DEFAULT
@@ -188,6 +204,7 @@ class PaperlessInboxTodoListEntity(
             ),
             completed=None if completion is None else completion.time,
             description=self._description(document, data),
+            due=self._due(document),
         )
 
     @staticmethod
@@ -220,6 +237,34 @@ class PaperlessInboxTodoListEntity(
         # Two spaces before a line break keep the lines apart in Markdown.
         return "  \n".join(lines)
 
+    def _due(self, document: Document) -> date | None:
+        """Return the due date of a document, or None if it has none."""
+        for instance in document.custom_fields:
+            if instance.field == self._due_date_field and isinstance(
+                instance.value, str
+            ):
+                try:
+                    return date.fromisoformat(instance.value)
+                except ValueError:
+                    return None
+        return None
+
+    def _with_due(
+        self, custom_fields: list[CustomFieldInstance], due: date | None
+    ) -> list[CustomFieldInstance]:
+        """Return custom fields with the due date set, or removed if it is None."""
+        assert self._due_date_field is not None
+        result = [
+            instance
+            for instance in custom_fields
+            if instance.field != self._due_date_field
+        ]
+        if due is not None:
+            result.append(
+                CustomFieldInstance(field=self._due_date_field, value=due.isoformat())
+            )
+        return result
+
     def _document(self, uid: str | None) -> Document:
         """Return the document of an item, or raise if it is not in the inbox."""
         if (data := self.coordinator.data_or_none) is not None:
@@ -234,7 +279,11 @@ class PaperlessInboxTodoListEntity(
 
     @override
     async def async_update_todo_item(self, item: TodoItem) -> None:
-        """Rename a document, or remove it from the inbox or put it back."""
+        """Rename a document, change its due date, or remove it from the inbox.
+
+        A completed item can be reopened, which puts the document back into
+        the inbox. Changes to the description are discarded.
+        """
         document = self._document(item.uid)
         title = (
             item.summary
@@ -244,7 +293,9 @@ class PaperlessInboxTodoListEntity(
         completion = self._completed.get(document.id)
         complete = item.status == TodoItemStatus.COMPLETED and completion is None
         reopen = item.status == TodoItemStatus.NEEDS_ACTION and completion is not None
-        if title is None and not complete and not reopen:
+        # Without a due date field, the action does not accept a due date.
+        set_due = self._due_date_field is not None and item.due != self._due(document)
+        if title is None and not complete and not reopen and not set_due:
             return
         if document.user_can_change is False:
             raise ServiceValidationError(
@@ -254,25 +305,35 @@ class PaperlessInboxTodoListEntity(
             )
 
         documents = self.coordinator.api.documents
-        if completion is not None and reopen:
-            # Keep tags that changed since the document was completed and
-            # add back the inbox tags that completing removed.
+        tags: list[int] | None = None
+        custom_fields: list[CustomFieldInstance] | None = None
+        if reopen or set_due:
+            # Start from the current document, so changes made meanwhile in
+            # Paperless-ngx are kept.
             current = await self._async_request(document, documents.get(document.id))
-            tags = [*current.tags, *(completion.removed_tags - set(current.tags))]
-            changed = await self._async_request(
-                document, documents.update(document.id, title=title, tags=tags)
-            )
+            if completion is not None and reopen:
+                # Add back the inbox tags that completing removed.
+                tags = [*current.tags, *(completion.removed_tags - set(current.tags))]
+            if set_due:
+                # The value of the change is a date: due times are not supported.
+                custom_fields = self._with_due(current.custom_fields, item.due)
+        changed = await self._async_request(
+            document,
+            documents.update(
+                document.id,
+                title=title,
+                tags=tags,
+                custom_fields=custom_fields,
+                remove_inbox_tags=complete,
+            ),
+        )
+        if reopen:
             del self._completed[document.id]
-        else:
-            changed = await self._async_request(
-                document,
-                documents.update(document.id, title=title, remove_inbox_tags=complete),
+        if complete:
+            self._completed[document.id] = _Completion(
+                time=dt_util.now(),
+                removed_tags=frozenset(document.tags) - frozenset(changed.tags),
             )
-            if complete:
-                self._completed[document.id] = _Completion(
-                    time=dt_util.now(),
-                    removed_tags=frozenset(document.tags) - frozenset(changed.tags),
-                )
 
         # Show the change at once: a refresh can be delayed by the cooldown
         # of an earlier one. Responses to changes do not say whether the user

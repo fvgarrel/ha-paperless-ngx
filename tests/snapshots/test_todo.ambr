@@ -55,7 +55,7 @@
     'platform': 'paperless_ngx',
     'previous_unique_id': None,
     'suggested_object_id': None,
-    'supported_features': <TodoListEntityFeature: 4>,
+    'supported_features': <TodoListEntityFeature: 68>,
     'translation_key': 'inbox',
     'unique_id': '0KLG00V55WEVTJ0CJHM0GADNGH_inbox',
     'unit_of_measurement': None,
@@ -65,7 +65,7 @@
   StateSnapshot({
     'attributes': ReadOnlyDict({
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Paperless-ngx Inbox',
-      <EntityStateAttribute.SUPPORTED_FEATURES: 'supported_features'>: <TodoListEntityFeature: 4>,
+      <EntityStateAttribute.SUPPORTED_FEATURES: 'supported_features'>: <TodoListEntityFeature: 68>,
     }),
     'context': <ANY>,
     'entity_id': 'todo.paperless_ngx_inbox',
