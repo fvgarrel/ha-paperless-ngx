@@ -41,50 +41,6 @@ Installing this custom integration overrides the built-in one, because both use 
 You need the URL of your Paperless-ngx instance and an API token. You can create a token in Paperless-ngx
 under your user profile.
 
-## Inbox to-do list
-
-The to-do list **Inbox** has one item for every document with an inbox tag, newest first. The state of the
-entity is the number of documents in the inbox. Its entity ID depends on the name of the config entry, for
-example `todo.paperless_ngx_inbox`; the examples below use that ID.
-
-- **Item:** the title of the document, or its file name if it has no title. The description shows the
-  correspondent, document type, created date, tags, archive serial number and a link to the document.
-- **Complete an item** to remove the document from the inbox. This removes all inbox tags from the
-  document, as the Paperless-ngx web interface does. The item shows as completed and disappears with the
-  refresh that follows right after.
-- **Rename an item** to change the title of the document.
-- The list checks for new documents every 60 seconds and after every change.
-
-The list cannot create, delete or reorder documents, and it has no due dates. Completing and renaming
-need the permission to change documents. Documents that are shared with you for viewing only are marked as
-read only. Without the permission to view documents, the list is unavailable and the rest of the
-integration keeps working. The labels in the descriptions are in English.
-
-The to-do triggers, conditions and actions of Home Assistant work with the list. For example, to get a
-notification for every new document in the inbox:
-
-```yaml
-triggers:
-  - trigger: todo.item_added
-    target:
-      entity_id: todo.paperless_ngx_inbox
-actions:
-  - action: todo.get_items
-    target:
-      entity_id: todo.paperless_ngx_inbox
-    response_variable: inbox
-  - action: notify.notify
-    data:
-      title: New document in Paperless-ngx
-      message: >
-        {{ inbox['todo.paperless_ngx_inbox']['items']
-           | selectattr('uid', 'in', trigger.item_ids)
-           | map(attribute='summary') | join(', ') }}
-```
-
-`todo.item_completed` fires when an item is completed in Home Assistant, `todo.item_removed` whenever a
-document leaves the inbox, also when it is processed in Paperless-ngx.
-
 ## Development
 
 ```shell
