@@ -5,7 +5,7 @@ requests and responses are exercised.
 """
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable, Mapping
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
@@ -15,6 +15,7 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from aiopaperless import PaperlessClient
+from multidict import CIMultiDict
 import pytest
 
 TOKEN = "s3cr3t-token"
@@ -27,19 +28,38 @@ def load_fixture(name: str) -> dict[str, Any]:
     return data
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
+class RecordedRequest:
+    """A request the mock server received."""
+
+    method: str
+    path: str
+    query: Mapping[str, str]
+    headers: CIMultiDict[str]
+    body: bytes
+
+    def json(self) -> Any:
+        """Return the decoded JSON body."""
+        return json.loads(self.body)
+
+
+@dataclass(frozen=True, kw_only=True)
 class Reply:
     """A canned response of the mock server."""
 
     status: int = 200
-    body: str | bytes = ""
-    headers: dict[str, str] = field(default_factory=dict)
+    body: bytes = b""
+    content_type: str = "application/json"
+    headers: Mapping[str, str] = field(default_factory=dict)
     delay: float = 0
 
 
-def accept_version(request: web.Request) -> str | None:
+type Handler = Callable[[RecordedRequest], Reply]
+
+
+def accept_version(headers: CIMultiDict[str]) -> str | None:
     """Return the API version requested in the Accept header, if any."""
-    for param in request.headers.get("Accept", "").split(";")[1:]:
+    for param in headers.get("Accept", "").split(";")[1:]:
         name, _, value = param.partition("=")
         if name.strip() == "version":
             return value.strip()
@@ -48,42 +68,71 @@ def accept_version(request: web.Request) -> str | None:
 
 @dataclass
 class MockPaperless:
-    """Local HTTP server that answers with canned responses.
+    """Local HTTP server that answers like Paperless-ngx.
 
-    Like Paperless-ngx, it rejects API versions it does not allow with 406,
-    redirects the API root to the API documentation, answers the profile
-    endpoint and adds the version headers to responses for requests with
-    the right token.
+    Routes are matched by method and path. Replies registered for a route are
+    returned in order and the last one is repeated, so paginated or changing
+    responses can be tested; a handler can build replies from the request.
+
+    Like Paperless-ngx, the server rejects API versions it does not allow with
+    406, redirects the API root to the API documentation, answers the profile
+    endpoint and adds the version headers for requests with the right token.
     """
 
-    url: str
-    replies: dict[str, Reply] = field(default_factory=dict)
-    requests: list[web.Request] = field(default_factory=list)
+    url: str = ""
+    routes: dict[tuple[str, str], list[Reply] | Handler] = field(default_factory=dict)
+    requests: list[RecordedRequest] = field(default_factory=list)
     # ALLOWED_VERSIONS of the server; Paperless-ngx 3.x allows 9 and 10.
     allowed_versions: list[str] = field(default_factory=lambda: ["9", "10"])
     server_version: str = "3.6.0"
     # Replaces the version headers the server sends, if set.
     version_headers: dict[str, str] | None = None
 
+    def __post_init__(self) -> None:
+        """Add the routes every Paperless-ngx server has."""
+        self.reply("/api/", status=302, headers={"Location": "schema/view/"})
+        self.reply("/api/profile/", {"email": "", "first_name": "", "last_name": ""})
+
     def reply(
         self,
         path: str,
         payload: Any = None,
         *,
+        method: str = "GET",
         status: int = 200,
         body: str | bytes | None = None,
-        headers: dict[str, str] | None = None,
+        content_type: str = "application/json",
+        headers: Mapping[str, str] | None = None,
         delay: float = 0,
     ) -> None:
-        """Answer requests to path with the given response."""
-        self.replies[path] = Reply(
-            status=status,
-            body=json.dumps(payload) if body is None else body,
-            headers=headers or {},
-            delay=delay,
-        )
+        """Answer requests to a route with the given response.
 
-    def _version_headers(self, request: web.Request) -> dict[str, str]:
+        The payload is sent as JSON unless a raw body is given. Calling this
+        again for the same route replaces earlier replies.
+        """
+        if body is None:
+            body = b"" if payload is None and status != 200 else json.dumps(payload)
+        self.routes[method, path] = [
+            Reply(
+                status=status,
+                body=body.encode() if isinstance(body, str) else body,
+                content_type=content_type,
+                headers=headers or {},
+                delay=delay,
+            )
+        ]
+
+    def then(self, path: str, payload: Any, *, method: str = "GET") -> None:
+        """Queue another JSON reply for a route after the earlier ones."""
+        replies = self.routes[method, path]
+        assert isinstance(replies, list)
+        replies.append(Reply(body=json.dumps(payload).encode()))
+
+    def handle(self, path: str, handler: Handler, *, method: str = "GET") -> None:
+        """Answer requests to a route with replies built by a handler."""
+        self.routes[method, path] = handler
+
+    def _version_headers(self, request: RecordedRequest) -> Mapping[str, str]:
         """Return the version headers Paperless-ngx adds for a request."""
         if self.version_headers is not None:
             return self.version_headers
@@ -94,37 +143,48 @@ class MockPaperless:
             "X-Version": self.server_version,
         }
 
-    async def handle(self, request: web.Request) -> web.Response:
-        """Return the canned response for the requested path."""
-        self.requests.append(request)
-        version = accept_version(request)
+    def _reply_for(self, request: RecordedRequest) -> Reply:
+        """Return the reply for a request."""
+        version = accept_version(request.headers)
         if version is not None and version not in self.allowed_versions:
-            return web.json_response(
-                {"detail": "Invalid version in Accept header."}, status=406
+            return Reply(
+                status=406,
+                body=b'{"detail": "Invalid version in \\"Accept\\" header."}',
             )
-        reply = self.replies.get(request.path)
-        if reply is None and request.path == "/api/":
-            reply = Reply(status=302, headers={"Location": "schema/view/"})
-        if reply is None and request.path == "/api/profile/":
-            reply = Reply(body=json.dumps({"email": "", "first_name": ""}))
-        if reply is None:
-            return web.Response(status=599, text=f"no reply for {request.path}")
+        route = self.routes.get((request.method, request.path))
+        if route is None:
+            return Reply(status=599, body=f"no reply for {request.path}".encode())
+        if callable(route):
+            return route(request)
+        return route.pop(0) if len(route) > 1 else route[0]
+
+    async def dispatch(self, request: web.Request) -> web.Response:
+        """Record a request and answer it."""
+        recorded = RecordedRequest(
+            method=request.method,
+            path=request.path,
+            query=dict(request.query),
+            headers=CIMultiDict(request.headers),
+            body=await request.read(),
+        )
+        self.requests.append(recorded)
+        reply = self._reply_for(recorded)
         if reply.delay:
             await asyncio.sleep(reply.delay)
         return web.Response(
             status=reply.status,
-            body=reply.body.encode() if isinstance(reply.body, str) else reply.body,
-            content_type="application/json",
-            headers={**self._version_headers(request), **reply.headers},
+            body=reply.body,
+            content_type=reply.content_type,
+            headers={**self._version_headers(recorded), **reply.headers},
         )
 
 
 @pytest.fixture
 async def paperless() -> AsyncGenerator[MockPaperless]:
     """Start a mock Paperless-ngx server."""
-    mock = MockPaperless(url="")
+    mock = MockPaperless()
     app = web.Application()
-    app.router.add_route("*", "/{tail:.*}", mock.handle)
+    app.router.add_route("*", "/{tail:.*}", mock.dispatch)
     server = TestServer(app)
     await server.start_server()
     mock.url = str(server.make_url("/"))

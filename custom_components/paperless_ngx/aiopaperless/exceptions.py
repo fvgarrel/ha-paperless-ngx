@@ -1,5 +1,8 @@
 """Exceptions raised by the Paperless-ngx client."""
 
+from collections.abc import Mapping
+from typing import Any
+
 
 class PaperlessError(Exception):
     """Base class for all errors raised by the client."""
@@ -51,3 +54,23 @@ class PaperlessUnsupportedVersionError(PaperlessError):
 
 class PaperlessResponseError(PaperlessError):
     """The server answered with an error or an unexpected response."""
+
+
+class PaperlessValidationError(PaperlessResponseError):
+    """The server rejected the data of the request (HTTP 400).
+
+    errors holds the error messages by field, as the server sent them,
+    for example ``{"name": ["This field is required."]}``.
+    """
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        status: int | None = None,
+        detail: str | None = None,
+        errors: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Initialize the error with the errors by field."""
+        super().__init__(message, status=status, detail=detail)
+        self.errors: Mapping[str, Any] = errors or {}

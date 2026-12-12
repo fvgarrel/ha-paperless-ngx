@@ -18,7 +18,7 @@ from .aiopaperless import (
     PaperlessForbiddenError,
     PaperlessInactiveUserError,
     Statistics,
-    Status,
+    SystemStatus,
 )
 from .const import DOMAIN, LOGGER
 
@@ -122,7 +122,7 @@ class PaperlessStatisticCoordinator(PaperlessCoordinator[Statistics]):
         return await self.api.statistics()
 
 
-class PaperlessStatusCoordinator(PaperlessCoordinator[Status]):
+class PaperlessStatusCoordinator(PaperlessCoordinator[SystemStatus]):
     """Coordinator to manage Paperless-ngx status updates."""
 
     def __init__(
@@ -141,9 +141,9 @@ class PaperlessStatusCoordinator(PaperlessCoordinator[Status]):
         )
 
     @override
-    async def _async_update_data_internal(self) -> Status:
+    async def _async_update_data_internal(self) -> SystemStatus:
         """Fetch status data from API endpoint."""
-        return await self.api.status()
+        return await self.api.system_status()
 
 
 class PaperlessAsnCoordinator(PaperlessCoordinator[int]):
@@ -167,4 +167,4 @@ class PaperlessAsnCoordinator(PaperlessCoordinator[int]):
     @override
     async def _async_update_data_internal(self) -> int:
         """Fetch the next archive serial number from the API."""
-        return await self.api.next_asn()
+        return await self.api.documents.next_asn()

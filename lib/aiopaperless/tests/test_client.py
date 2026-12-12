@@ -16,10 +16,11 @@ from aiopaperless import (
     PaperlessResponseError,
     PaperlessTimeoutError,
     PaperlessUnsupportedVersionError,
+    PaperlessValidationError,
     RemoteVersion,
     ServiceStatus,
     Statistics,
-    Status,
+    SystemStatus,
 )
 from conftest import TOKEN, MockPaperless, load_fixture
 import pytest
@@ -122,7 +123,7 @@ async def test_request_headers(
     """Every request sends the token and the API version."""
     paperless.reply("/api/documents/next_asn/", 5)
 
-    await client.next_asn()
+    await client.documents.next_asn()
 
     [request] = paperless.requests
     assert request.method == "GET"
@@ -175,31 +176,48 @@ async def test_statistics_without_inbox(
     client: PaperlessClient, paperless: MockPaperless
 ) -> None:
     """A server without inbox tags reports no inbox count."""
-    paperless.reply(
-        "/api/statistics/",
-        {"documents_total": 3, "documents_inbox": None, "inbox_tags": None},
-    )
+    data = load_fixture("statistics.json")
+    data |= {"documents_inbox": None, "inbox_tag": None, "inbox_tags": None}
+    paperless.reply("/api/statistics/", data)
 
     statistics = await client.statistics()
 
-    assert statistics.documents_total == 3
     assert statistics.documents_inbox is None
-    assert statistics.tag_count == 0
+    assert statistics.inbox_tags is None
+
+
+@pytest.mark.parametrize(
+    ("method", "fixture", "model"),
+    [
+        ("statistics", "paperless_3_6_statistics.json", Statistics),
+        ("system_status", "paperless_3_6_status.json", SystemStatus),
+        ("remote_version", "paperless_3_6_remote_version.json", RemoteVersion),
+    ],
+)
+async def test_real_responses(
+    client: PaperlessClient,
+    paperless: MockPaperless,
+    method: str,
+    fixture: str,
+    model: type,
+) -> None:
+    """Responses captured from Paperless-ngx 3.6.0 parse into the models."""
+    path = {"system_status": "status"}.get(method, method)
+    paperless.reply(f"/api/{path}/", load_fixture(fixture))
+
+    assert isinstance(await getattr(client, method)(), model)
 
 
 async def test_status(client: PaperlessClient, paperless: MockPaperless) -> None:
     """The system status is parsed, including enums and timestamps."""
     paperless.reply("/api/status/", load_fixture("status.json"))
 
-    status = await client.status()
+    status = await client.system_status()
 
-    assert isinstance(status, Status)
+    assert isinstance(status, SystemStatus)
     assert status.pngx_version == "2.3.0"
-    assert status.storage is not None
     assert status.storage.total == 62101651456
-    assert status.database is not None
     assert status.database.status is ServiceStatus.OK
-    assert status.tasks is not None
     assert status.tasks.classifier_last_trained == datetime(
         2025, 5, 25, 15, 5, 15, 824671, tzinfo=UTC
     )
@@ -215,9 +233,8 @@ async def test_status_tolerates_new_and_unknown_values(
     data["websocket_connected"] = "OK"
     paperless.reply("/api/status/", data)
 
-    status = await client.status()
+    status = await client.system_status()
 
-    assert status.tasks is not None
     assert status.tasks.redis_status is ServiceStatus.UNKNOWN
 
 
@@ -232,24 +249,36 @@ async def test_remote_version(
     )
 
 
-async def test_null_strings_stay_none(
+@pytest.mark.parametrize("version", [None, 3])
+async def test_text_fields_are_strict(
+    client: PaperlessClient, paperless: MockPaperless, version: object
+) -> None:
+    """Text fields reject other values instead of turning them into text."""
+    paperless.reply(
+        "/api/remote_version/", {"version": version, "update_available": False}
+    )
+
+    with pytest.raises(PaperlessResponseError, match="RemoteVersion"):
+        await client.remote_version()
+
+
+async def test_missing_required_field(
     client: PaperlessClient, paperless: MockPaperless
 ) -> None:
-    """Null values of text fields are not turned into the text "None"."""
-    paperless.reply("/api/remote_version/", {"version": None})
-    data = load_fixture("status.json")
-    data["pngx_version"] = None
-    paperless.reply("/api/status/", data)
+    """A field API version 10 always sends must be present."""
+    data = load_fixture("statistics.json")
+    del data["documents_total"]
+    paperless.reply("/api/statistics/", data)
 
-    assert (await client.remote_version()).version is None
-    assert (await client.status()).pngx_version is None
+    with pytest.raises(PaperlessResponseError, match="documents_total"):
+        await client.statistics()
 
 
 async def test_next_asn(client: PaperlessClient, paperless: MockPaperless) -> None:
     """The next ASN is returned as an integer."""
     paperless.reply("/api/documents/next_asn/", 101)
 
-    assert await client.next_asn() == 101
+    assert await client.documents.next_asn() == 101
 
 
 @pytest.mark.parametrize("payload", ["101", True, None])
@@ -260,7 +289,7 @@ async def test_next_asn_invalid(
     paperless.reply("/api/documents/next_asn/", payload)
 
     with pytest.raises(PaperlessResponseError):
-        await client.next_asn()
+        await client.documents.next_asn()
 
 
 async def test_object_expected(
@@ -307,6 +336,12 @@ async def test_invalid_field_value(
             '{"detail": "Invalid version in Accept header."}',
             PaperlessUnsupportedVersionError,
         ),
+        (
+            400,
+            '{"name": ["This field is required."]}',
+            PaperlessValidationError,
+        ),
+        (400, "Bad Request", PaperlessResponseError),
         (500, "", PaperlessResponseError),
         (502, "[1]", PaperlessResponseError),
         (500, '{"detail": 42}', PaperlessResponseError),
@@ -329,12 +364,29 @@ async def test_http_errors(
     assert exc_info.value.status == status
 
 
+async def test_validation_errors(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """The errors by field of a rejected request are kept on the exception."""
+    paperless.reply(
+        "/api/statistics/",
+        status=400,
+        body='{"name": ["This field is required."], "detail": "Invalid input."}',
+    )
+
+    with pytest.raises(PaperlessValidationError) as exc_info:
+        await client.statistics()
+
+    assert exc_info.value.errors["name"] == ["This field is required."]
+    assert exc_info.value.detail == "Invalid input."
+
+
 async def test_error_detail(client: PaperlessClient, paperless: MockPaperless) -> None:
     """The server's detail text is kept on the exception."""
     paperless.reply("/api/status/", status=403, body="Insufficient permissions\n")
 
     with pytest.raises(PaperlessForbiddenError) as exc_info:
-        await client.status()
+        await client.system_status()
 
     assert exc_info.value.detail == "Insufficient permissions"
 
@@ -409,12 +461,12 @@ async def test_own_session_is_closed(paperless: MockPaperless) -> None:
     paperless.reply("/api/documents/next_asn/", 1)
 
     async with PaperlessClient(paperless.url, TOKEN) as client:
-        assert await client.next_asn() == 1
-        session = client._session  # noqa: SLF001
+        assert await client.documents.next_asn() == 1
+        session = client._transport._session  # noqa: SLF001
         assert session is not None
 
     assert session.closed
-    assert client._session is None  # noqa: SLF001
+    assert client._transport._session is None  # noqa: SLF001
 
 
 async def test_external_session_stays_open(
@@ -424,6 +476,6 @@ async def test_external_session_stays_open(
     paperless.reply("/api/documents/next_asn/", 1)
 
     async with PaperlessClient(paperless.url, TOKEN, session=session) as client:
-        await client.next_asn()
+        await client.documents.next_asn()
 
     assert not session.closed

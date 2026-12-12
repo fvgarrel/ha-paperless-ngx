@@ -26,21 +26,35 @@ async def main() -> None:
 | --- | --- |
 | `initialize()` | `GET /api/profile/`, checks `X-Api-Version` and reads `X-Version` |
 | `statistics()` | `GET /api/statistics/` |
-| `status()` | `GET /api/status/` (needs the system status permission) |
+| `system_status()` | `GET /api/status/` (needs the system status permission) |
 | `remote_version()` | `GET /api/remote_version/` |
-| `next_asn()` | `GET /api/documents/next_asn/` |
+| `documents.next_asn()` | `GET /api/documents/next_asn/` |
 
 Every request sends `Accept: application/json; version=10`, so Paperless-ngx 3.0 or newer is required.
 `initialize()` raises `PaperlessUnsupportedVersionError` for older servers.
 
 `PaperlessClient` raises `ValueError` if the URL is not an absolute `http` or `https` URL.
 
+## Structure
+
+- Endpoints that return a single object are methods of `PaperlessClient`, such as `statistics()`.
+- Endpoints of a collection are grouped in a resource, such as `client.documents`. A new collection
+  (tags, correspondents, ...) gets its own `Resource` subclass in `resources.py`.
+- All requests go through one internal transport (`_transport.py`). It handles the session, the token,
+  the API version, timeouts and the translation of errors. `request()` takes query parameters, a JSON
+  body, form data (uploads) and a timeout per request, and returns the raw body, so list, write, upload
+  and download endpoints need no second code path.
+- Models derive from `PaperlessModel`. A field without a default is one that API version 10 always
+  sends, `X | None` marks a field that can be null. Unknown fields are ignored, and text fields reject
+  values that are not strings.
+
 ## Errors
 
 All exceptions derive from `PaperlessError` and carry `status` and `detail`:
 `PaperlessConnectionError` (with `PaperlessTimeoutError`), `PaperlessAuthenticationError`
 (with `PaperlessInvalidTokenError` and `PaperlessInactiveUserError`), `PaperlessForbiddenError`,
-`PaperlessNotFoundError`, `PaperlessUnsupportedVersionError` and `PaperlessResponseError`.
+`PaperlessNotFoundError`, `PaperlessUnsupportedVersionError` and `PaperlessResponseError`
+(with `PaperlessValidationError`, which carries the errors by field of a rejected request in `errors`).
 
 ## Tests
 

@@ -1,0 +1,46 @@
+{
+  "pngx_version": "3.6.0",
+  "server_os": "Linux-6.12.0-x86_64-with-glibc2.41",
+  "install_type": "docker",
+  "storage": {
+    "total": 270553174016,
+    "available": 60278611968
+  },
+  "database": {
+    "type": "sqlite",
+    "url": "/usr/src/paperless/data/db.sqlite3",
+    "status": "OK",
+    "error": null,
+    "migration_status": {
+      "latest_migration": "paperless_mail.0001_squashed",
+      "unapplied_migrations": []
+    }
+  },
+  "tasks": {
+    "redis_url": "redis://localhost:6379",
+    "redis_status": "OK",
+    "redis_error": null,
+    "celery_status": "WARNING",
+    "celery_url": null,
+    "celery_error": "No celery workers responded to ping. This may be temporary.",
+    "index_status": "ERROR",
+    "index_last_modified": null,
+    "index_error": "Error opening index, check logs for more detail.",
+    "classifier_status": "WARNING",
+    "classifier_last_trained": null,
+    "classifier_error": "No classifier training tasks found",
+    "sanity_check_status": "WARNING",
+    "sanity_check_last_run": null,
+    "sanity_check_error": "No sanity check tasks found",
+    "llmindex_status": "DISABLED",
+    "llmindex_last_modified": null,
+    "llmindex_error": null,
+    "summary": {
+      "days": 30,
+      "total_count": 0,
+      "pending_count": 0,
+      "success_count": 0,
+      "failure_count": 0
+    }
+  }
+}

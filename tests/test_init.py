@@ -42,7 +42,7 @@ async def test_load_config_entry_next_asn_unavailable(
     mock_paperless: AsyncMock,
 ) -> None:
     """Test integration setup succeeds when the initial ASN request fails."""
-    mock_paperless.next_asn.side_effect = PaperlessResponseError
+    mock_paperless.documents.next_asn.side_effect = PaperlessResponseError
 
     await setup_integration(hass, mock_config_entry)
 
@@ -59,7 +59,7 @@ async def test_load_config_status_forbidden(
     mock_paperless: AsyncMock,
 ) -> None:
     """Test loading and unloading the integration."""
-    mock_paperless.status.side_effect = PaperlessForbiddenError
+    mock_paperless.system_status.side_effect = PaperlessForbiddenError
 
     await setup_integration(hass, mock_config_entry)
 

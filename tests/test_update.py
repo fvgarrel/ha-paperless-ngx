@@ -52,8 +52,8 @@ async def test_update_sensor_downgrade_upgrade(
     assert state.state == STATE_OFF
 
     # downgrade host version
-    mock_paperless.status.return_value = replace(
-        mock_paperless.status.return_value, pngx_version="2.2.0"
+    mock_paperless.system_status.return_value = replace(
+        mock_paperless.system_status.return_value, pngx_version="2.2.0"
     )
     freezer.tick(UPDATE_INTERVAL_STATUS)
     async_fire_time_changed(hass)
@@ -63,8 +63,8 @@ async def test_update_sensor_downgrade_upgrade(
     assert state.state == STATE_ON
 
     # upgrade host version
-    mock_paperless.status.return_value = replace(
-        mock_paperless.status.return_value, pngx_version="2.3.0"
+    mock_paperless.system_status.return_value = replace(
+        mock_paperless.system_status.return_value, pngx_version="2.3.0"
     )
     freezer.tick(UPDATE_INTERVAL_STATUS)
     async_fire_time_changed(hass)
@@ -80,7 +80,7 @@ async def test_update_sensor_status_unavailable_on_initial_refresh_failure(
     mock_paperless: AsyncMock,
 ) -> None:
     """Test the update entity remains unavailable without initial status data."""
-    mock_paperless.status.side_effect = PaperlessConnectionError
+    mock_paperless.system_status.side_effect = PaperlessConnectionError
 
     await setup_integration(hass, mock_config_entry)
 
@@ -95,7 +95,7 @@ async def test_update_sensor_status_unavailable_after_refresh_failure(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Test stale status data is not reported after a coordinator failure."""
-    mock_paperless.status.side_effect = PaperlessConnectionError
+    mock_paperless.system_status.side_effect = PaperlessConnectionError
     freezer.tick(UPDATE_INTERVAL_STATUS)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()

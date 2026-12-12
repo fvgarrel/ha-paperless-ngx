@@ -76,7 +76,7 @@ async def test_next_asn_sensor_state(
     state = hass.states.get("sensor.paperless_ngx_next_archive_serial_number")
     assert state.state == "100"
 
-    mock_paperless.next_asn.return_value = 101
+    mock_paperless.documents.next_asn.return_value = 101
 
     freezer.tick(UPDATE_INTERVAL_STATISTICS)
     async_fire_time_changed(hass)
@@ -93,7 +93,7 @@ async def test_next_asn_sensor_unavailable_on_error(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Ensure the next ASN sensor becomes unavailable on API errors."""
-    mock_paperless.next_asn.side_effect = PaperlessResponseError
+    mock_paperless.documents.next_asn.side_effect = PaperlessResponseError
 
     freezer.tick(UPDATE_INTERVAL_STATISTICS)
     async_fire_time_changed(hass)

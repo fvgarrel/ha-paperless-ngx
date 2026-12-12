@@ -1,16 +1,17 @@
 """Common fixtures for the Paperless-ngx tests."""
 
 from collections.abc import Generator
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, load_json_object_fixture
 from yarl import URL
 
 from custom_components.paperless_ngx.aiopaperless import (
+    DocumentsResource,
     RemoteVersion,
     Statistics,
-    Status,
+    SystemStatus,
 )
 from custom_components.paperless_ngx.const import DOMAIN
 from homeassistant.core import HomeAssistant
@@ -71,9 +72,10 @@ def mock_paperless(
         paperless.server_url = URL("http://paperless.example.com/")
         paperless.server_version = "2.3.0"
         paperless.initialize.return_value = None
-        paperless.next_asn.return_value = 100
+        paperless.documents = create_autospec(DocumentsResource, instance=True)
+        paperless.documents.next_asn.return_value = 100
         paperless.statistics.return_value = Statistics.from_dict(mock_statistic_data)
-        paperless.status.return_value = Status.from_dict(mock_status_data)
+        paperless.system_status.return_value = SystemStatus.from_dict(mock_status_data)
         paperless.remote_version.return_value = RemoteVersion.from_dict(
             mock_remote_version_data
         )

@@ -35,7 +35,7 @@ async def test_config_entry_diagnostics_without_status(
     mock_config_entry: MockConfigEntry,
 ) -> None:
     """Test diagnostics when the user may not read the system status."""
-    mock_paperless.status.side_effect = PaperlessForbiddenError
+    mock_paperless.system_status.side_effect = PaperlessForbiddenError
     await setup_integration(hass, mock_config_entry)
 
     diagnostics = await get_diagnostics_for_config_entry(
