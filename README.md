@@ -61,5 +61,5 @@ PYTHONPATH=custom_components/paperless_ngx:lib/aiopaperless/tests .venv/bin/pyli
   coverage minimum of 95 %.
 - **Release**: publishing a GitHub release with a tag like `v0.2.0` writes that version into the
   `manifest.json` inside `paperless_ngx.zip` and attaches the zip to the release. The Marketplace
-  installs this zip. The workflow does not commit to the repository, so bump `version` in
-  `manifest.json` and `pyproject.toml` in a pull request before you publish the release.
+  installs this zip. In the repository, `version` in `manifest.json` and `pyproject.toml` stays at the
+  placeholder `0.0.0` and is never bumped by hand.

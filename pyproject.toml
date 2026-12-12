@@ -1,6 +1,8 @@
 [project]
 name = "ha-paperless-ngx"
-version = "0.2.0"
+# Placeholder, like "version" in manifest.json. The release workflow writes the tag version
+# into the manifest.json of the release zip, so these values are never bumped by hand.
+version = "0.0.0"
 description = "Paperless-ngx custom integration for Home Assistant"
 requires-python = ">=3.14.2"
 
