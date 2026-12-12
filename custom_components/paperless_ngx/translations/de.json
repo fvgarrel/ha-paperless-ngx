@@ -1,0 +1,179 @@
+{
+  "common": {
+    "open_document": "In Paperless-ngx öffnen"
+  },
+  "config": {
+    "abort": {
+      "already_configured": "Dienst ist bereits konfiguriert"
+    },
+    "error": {
+      "cannot_connect": "Ungültiger Hostname oder IP-Adresse",
+      "forbidden": "Das Token verfügt nicht über die Berechtigung zum Zugriff auf die API.",
+      "invalid_api_key": "Ungültiger API-Schlüssel",
+      "unknown": "Unerwarteter Fehler",
+      "unsupported_version": "Paperless-ngx 3.0 oder neuer wird benötigt.",
+      "user_inactive_or_deleted": "Authentifizierung fehlgeschlagen. Der Benutzer ist inaktiv oder wurde gelöscht."
+    },
+    "step": {
+      "reauth_confirm": {
+        "data": {
+          "api_key": "API-Schlüssel"
+        },
+        "data_description": {
+          "api_key": "API-Schlüssel zur Verbindung mit der Paperless-ngx-API"
+        },
+        "title": "Paperless-ngx-Instanz erneut authentifizieren"
+      },
+      "reconfigure": {
+        "data": {
+          "api_key": "API-Schlüssel",
+          "url": "URL",
+          "verify_ssl": "SSL-Zertifikat überprüfen"
+        },
+        "data_description": {
+          "api_key": "API-Schlüssel zur Verbindung mit der Paperless-ngx-API",
+          "url": "URL zur Verbindung mit der Paperless-ngx-Instanz",
+          "verify_ssl": "Prüfung des SSL-Zertifikats der Paperless-ngx-Instanz. Deaktiviere diese Option, wenn du ein selbstsigniertes Zertifikat verwendest."
+        },
+        "title": "Paperless-ngx-Instanz neu konfigurieren"
+      },
+      "user": {
+        "data": {
+          "api_key": "API-Schlüssel",
+          "url": "URL",
+          "verify_ssl": "SSL-Zertifikat überprüfen"
+        },
+        "data_description": {
+          "api_key": "API-Schlüssel zur Verbindung mit der Paperless-ngx-API",
+          "url": "URL zur Verbindung mit der Paperless-ngx-Instanz",
+          "verify_ssl": "Prüfung des SSL-Zertifikats der Paperless-ngx-Instanz. Deaktiviere diese Option, wenn du ein selbstsigniertes Zertifikat verwendest."
+        },
+        "title": "Paperless-ngx-Instanz hinzufügen"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "celery_status": {
+        "name": "Celery-Status",
+        "state": {
+          "error": "Fehler",
+          "ok": "OK",
+          "warning": "Warnung"
+        }
+      },
+      "characters_count": {
+        "name": "Zeichen insgesamt",
+        "unit_of_measurement": "Zeichen"
+      },
+      "classifier_status": {
+        "name": "Klassifizierer-Status",
+        "state": {
+          "error": "Fehler",
+          "ok": "OK",
+          "warning": "Warnung"
+        }
+      },
+      "correspondent_count": {
+        "name": "Korrespondenten",
+        "unit_of_measurement": "Korrespondenten"
+      },
+      "database_status": {
+        "name": "Datenbank-Status",
+        "state": {
+          "error": "Fehler",
+          "ok": "OK",
+          "warning": "Warnung"
+        }
+      },
+      "document_type_count": {
+        "name": "Dokumenttypen",
+        "unit_of_measurement": "Dokumenttypen"
+      },
+      "documents_inbox": {
+        "name": "Dokumente im Posteingang",
+        "unit_of_measurement": "Dokumente"
+      },
+      "documents_total": {
+        "name": "Dokumente insgesamt",
+        "unit_of_measurement": "Dokumente"
+      },
+      "index_status": {
+        "name": "Index-Status",
+        "state": {
+          "error": "Fehler",
+          "ok": "OK",
+          "warning": "Warnung"
+        }
+      },
+      "next_archive_serial_number": {
+        "name": "Nächste Archiv-Seriennummer"
+      },
+      "redis_status": {
+        "name": "Redis-Status",
+        "state": {
+          "error": "Fehler",
+          "ok": "OK",
+          "warning": "Warnung"
+        }
+      },
+      "sanity_check_status": {
+        "name": "Plausibilitätsstatus",
+        "state": {
+          "error": "Fehler",
+          "ok": "OK",
+          "warning": "Warnung"
+        }
+      },
+      "storage_available": {
+        "name": "Verfügbarer Speicherplatz"
+      },
+      "storage_total": {
+        "name": "Gesamter Speicherplatz"
+      },
+      "tag_count": {
+        "name": "Tags",
+        "unit_of_measurement": "Tags"
+      }
+    },
+    "todo": {
+      "inbox": {
+        "name": "Posteingang"
+      }
+    },
+    "update": {
+      "paperless_update": {
+        "name": "Software"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Ungültiger Hostname oder IP-Adresse"
+    },
+    "document_change_rejected": {
+      "message": "Paperless-ngx hat die Änderung von Dokument {document} abgelehnt: {errors}"
+    },
+    "document_not_found": {
+      "message": "Dokument {document} ist nicht mehr im Posteingang."
+    },
+    "document_read_only": {
+      "message": "Du darfst Dokument {document} nicht ändern."
+    },
+    "forbidden": {
+      "message": "Das Token verfügt nicht über die Berechtigung zum Zugriff auf die API."
+    },
+    "invalid_api_key": {
+      "message": "Ungültiger API-Schlüssel"
+    },
+    "unknown": {
+      "message": "Unerwarteter Fehler"
+    },
+    "unsupported_version": {
+      "message": "Paperless-ngx 3.0 oder neuer wird benötigt."
+    },
+    "user_inactive_or_deleted": {
+      "message": "Authentifizierung fehlgeschlagen. Der Benutzer ist inaktiv oder wurde gelöscht."
+    }
+  }
+}
