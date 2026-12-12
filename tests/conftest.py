@@ -1,7 +1,8 @@
 """Common fixtures for the Paperless-ngx tests."""
 
-from collections.abc import Awaitable, Callable, Generator, Iterable
-from dataclasses import replace
+from collections.abc import Callable, Generator
+import copy
+import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 
@@ -14,12 +15,12 @@ from custom_components.paperless_ngx.aiopaperless import (
     Correspondent,
     CorrespondentsResource,
     CustomField,
-    CustomFieldInstance,
     CustomFieldsResource,
     Document,
     DocumentsResource,
     DocumentType,
     DocumentTypesResource,
+    PaperlessNotFoundError,
     Profile,
     QueryResource,
     RemoteVersion,
@@ -27,6 +28,8 @@ from custom_components.paperless_ngx.aiopaperless import (
     SystemStatus,
     UiSettings,
 )
+from custom_components.paperless_ngx.aiopaperless._transport import Response, Transport
+from custom_components.paperless_ngx.aiopaperless.models import parse_model
 from custom_components.paperless_ngx.aiopaperless.query import Query
 from custom_components.paperless_ngx.const import DOMAIN
 from homeassistant.core import HomeAssistant
@@ -91,6 +94,7 @@ def mock_paperless(
     mock_profile_data: MagicMock,
     mock_ui_settings_data: MagicMock,
     mock_inbox_data: dict[str, Any],
+    document_server: DocumentServer,
 ) -> Generator[AsyncMock]:
     """Mock the Paperless-ngx client."""
     with (
@@ -112,9 +116,9 @@ def mock_paperless(
         paperless.documents = _resource(DocumentsResource)
         paperless.documents.next_asn.return_value = 100
         paperless.documents.to_list.return_value = [
-            Document.from_dict(item) for item in mock_inbox_data["documents"]
+            document_server.load(item) for item in mock_inbox_data["documents"]
         ]
-        paperless.documents.update.side_effect = _update_document(mock_inbox_data)
+        paperless.documents.get.side_effect = document_server.get
         paperless.correspondents = _resource(CorrespondentsResource)
         paperless.correspondents.to_list.return_value = [
             Correspondent.from_dict(item) for item in mock_inbox_data["correspondents"]
@@ -195,40 +199,73 @@ def query_params(resource: MagicMock) -> dict[str, Any] | None:
     return params
 
 
-def _update_document(
-    inbox_data: dict[str, Any],
-) -> Callable[..., Awaitable[Document]]:
-    """Return a stand-in for documents.update that answers like the server."""
-    inbox_tags = {tag["id"] for tag in inbox_data["tags"] if tag["is_inbox_tag"]}
+class DocumentServer:
+    """Answers requests about single documents like Paperless-ngx.
 
-    async def update(
-        document_id: int,
-        *,
-        title: str | None = None,
-        tags: list[int] | None = None,
-        custom_fields: Iterable[CustomFieldInstance] | None = None,
-        remove_inbox_tags: bool = False,
-    ) -> Document:
-        document = next(
-            Document.from_dict(item)
-            for item in inbox_data["documents"]
-            if item["id"] == document_id
-        )
-        new_tags = document.tags if tags is None else list(tags)
-        if remove_inbox_tags:
-            new_tags = [tag for tag in new_tags if tag not in inbox_tags]
+    documents holds the documents as the server sends them, by ID. get() of
+    the mocked documents resource returns them loaded through this server,
+    so their save() sends its changes here. requests lists the method, path
+    and body of every request.
+    """
+
+    def __init__(self, inbox_data: dict[str, Any]) -> None:
+        """Initialize the server with the documents of the inbox."""
+        self.documents: dict[int, dict[str, Any]] = {
+            item["id"]: copy.deepcopy(item) for item in inbox_data["documents"]
+        }
+        self.inbox_tags = {
+            tag["id"] for tag in inbox_data["tags"] if tag["is_inbox_tag"]
+        }
+        self.requests: list[tuple[str, str, Any]] = []
+        self.transport = create_autospec(Transport, instance=True)
+        self.transport.request.side_effect = self._request
+        # Copies of documents share the transport, like the real one.
+        self.transport.__deepcopy__.return_value = self.transport
+
+    def load(self, data: dict[str, Any]) -> Document:
+        """Return a document loaded through the server."""
+        return parse_model(Document, copy.deepcopy(data), transport=self.transport)
+
+    async def get(self, document_id: int) -> Document:
+        """Return a document as documents.get() loads it."""
+        if (data := self.documents.get(document_id)) is None:
+            raise PaperlessNotFoundError
+        return self.load(data)
+
+    async def _request(
+        self, method: str, path: str, *, json_body: Any = None, **kwargs: Any
+    ) -> Response:
+        """Change a document like the server and return the response."""
+        self.requests.append((method, path, json_body))
+        assert method == "PATCH"
+        if (data := self.documents.get(int(path.split("/")[1]))) is None:
+            raise PaperlessNotFoundError
+        body = dict(json_body)
+        if body.pop("remove_inbox_tags", False):
+            # Inbox tags that the change adds stay.
+            added = set(body.get("tags", [])) - set(data["tags"])
+            body["tags"] = [
+                tag
+                for tag in body.get("tags", data["tags"])
+                if tag not in self.inbox_tags or tag in added
+            ]
+        data.update(body)
         # Responses to changes carry the full permissions instead.
-        return replace(
-            document,
-            title=document.title if title is None else title,
-            tags=new_tags,
-            custom_fields=(
-                document.custom_fields if custom_fields is None else list(custom_fields)
-            ),
-            user_can_change=None,
+        response = {
+            key: value for key, value in data.items() if key != "user_can_change"
+        }
+        return Response(
+            url=URL(f"http://paperless.example.com/api/{path}"),
+            status=200,
+            headers={},
+            body=json.dumps(response).encode(),
         )
 
-    return update
+
+@pytest.fixture
+def document_server(mock_inbox_data: dict[str, Any]) -> DocumentServer:
+    """Return the server that answers requests about single documents."""
+    return DocumentServer(mock_inbox_data)
 
 
 @pytest.fixture

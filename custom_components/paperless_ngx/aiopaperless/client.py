@@ -6,7 +6,7 @@ from typing import Self, override
 import aiohttp
 from yarl import URL
 
-from ._transport import Transport, parse_model
+from ._transport import Transport
 from .const import (
     API_VERSION,
     DEFAULT_TIMEOUT,
@@ -14,7 +14,14 @@ from .const import (
     HEADER_SERVER_VERSION,
 )
 from .exceptions import PaperlessUnsupportedVersionError
-from .models import Profile, RemoteVersion, Statistics, SystemStatus, UiSettings
+from .models import (
+    Profile,
+    RemoteVersion,
+    Statistics,
+    SystemStatus,
+    UiSettings,
+    parse_model,
+)
 from .resources import (
     CorrespondentsResource,
     CustomFieldsResource,

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from itertools import batched
 from typing import Any, Final, Self, override
 
-from ._transport import Query as QueryParams, QueryValue, Transport, parse_model
+from ._transport import Query as QueryParams, QueryValue, Transport
 from .const import DEFAULT_PAGE_SIZE
 from .exceptions import PaperlessResponseError
 from .fields import (
@@ -22,9 +22,8 @@ from .fields import (
     Ordering,
     SortableField,
     compile_conditions,
-    id_of,
 )
-from .models import Document, PaperlessEntity
+from .models import Document, PaperlessEntity, id_of, parse_model
 
 # Objects per page when only the IDs of the matches are requested.
 ID_PAGE_SIZE: Final = 10_000
@@ -208,7 +207,7 @@ class Query[ModelT: PaperlessEntity, FieldsT]:
             page = await self._fetch_page(params, page=number, page_size=page_size)
             known = len(seen)
             for item in page.results:
-                model = parse_model(endpoint.model, item)
+                model = parse_model(endpoint.model, item, transport=endpoint.transport)
                 # Without the IDs, an object added while the pages are
                 # fetched moves the others, so one can show up twice.
                 if model.id in seen:
@@ -235,7 +234,8 @@ class Query[ModelT: PaperlessEntity, FieldsT]:
             models = {
                 model.id: model
                 for model in (
-                    parse_model(endpoint.model, item) for item in page.results
+                    parse_model(endpoint.model, item, transport=endpoint.transport)
+                    for item in page.results
                 )
             }
             for object_id in chunk:

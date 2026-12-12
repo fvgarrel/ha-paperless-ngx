@@ -113,6 +113,47 @@ sortable). Tags also have `is_root` for tags without a parent.
 The field classes are exported (`DocumentFields`, `TagFields`, `NamedObjectFields`), so conditions can also be
 built outside a lambda: `DocumentFields.created >= date(2026, 1, 1)`.
 
+## Changing documents
+
+Documents track their changes. Change the fields of a document loaded through the client, from a query or
+`documents.get()`, and call `save()`: it compares the fields with their values when the document was loaded
+and sends only the changed ones in a `PATCH`. Changes inside lists count too.
+
+```python
+async for document in client.documents.where(lambda d: d.is_in_inbox):
+    document.title = document.title.strip()
+    document.tags.append(invoice.id)
+    document.set_custom_field(due, "2026-12-31")
+    await document.save(remove_inbox_tags=True)
+```
+
+| Member | Effect |
+| --- | --- |
+| `await document.save()` | Sends the changed fields; without a change, nothing. Afterwards the document holds the values the server returned, and they count as unchanged |
+| `await document.save(remove_inbox_tags=True)` | Also removes every inbox tag and its child tags on the server, except inbox tags the changed tags add. Sends a request even without a change |
+| `document.is_changed`, `document.changes` | Whether and which fields changed, as `FieldChange(old, new)` by field name |
+| `document.discard_changes()` | Sets the fields back to their loaded values, without a request |
+| `await document.refresh()` | Loads the document again and discards local changes |
+| `await document.delete()` | Deletes the document; the server moves it to the trash |
+| `document.custom_field_value(field, default=None)` | The value of a custom field, by the field or its ID; `default` if it is not on the document |
+| `document.set_custom_field(field, value)`, `document.remove_custom_field(field)` | Set the value of a custom field (and add the field if it is missing), or remove the field |
+
+- `id`, `added`, `original_file_name` and `user_can_change` cannot be changed: they are `Final` for type
+  checkers, and assigning them raises `AttributeError`. Responses to changes leave out `user_can_change`, so
+  `save()` keeps it.
+- A field changed while `save()` waits for the server keeps its value and stays changed.
+- Paperless-ngx replaces the whole list of custom fields when it changes, so `save()` sends the whole list.
+  Values are JSON values, for example an ISO date text for a date field. `set_custom_field()` turns a `date`
+  into an ISO date text and raises `TypeError` for values that are not JSON.
+- There are no transactions and no conflict checks: Paperless-ngx has neither. Since `save()` sends only the
+  changed fields, it does not overwrite changes to other fields made meanwhile; for lists such as the tags,
+  the last change wins.
+- A document that was not loaded through a client, such as one built with `dataclasses.replace()`, raises
+  `RuntimeError` in `save()`, `refresh()` and `delete()`; its lists are copies. A deep copy (`copy.deepcopy()`)
+  can be saved and tracks its own changes.
+- Documents are not hashable, since they can change. Tags, correspondents, document types and custom fields
+  stay frozen.
+
 ## Supported API
 
 | Method | Endpoint |
@@ -124,7 +165,9 @@ built outside a lambda: `DocumentFields.created >= date(2026, 1, 1)`.
 | `ui_settings()` | `GET /api/ui_settings/`, the only endpoint with the username (needs the permission to view UI settings) |
 | `documents.where()`, `order_by()`, `limit()`, `search()`, `search_title()`, `more_like()`, `count()`, `exists()`, `first()`, `to_list()`, `async for` | `GET /api/documents/`, only the fields of `Document` (no content) |
 | `documents.get(document_id)` | `GET /api/documents/<id>/` |
-| `documents.update(document_id, title=, tags=, custom_fields=, remove_inbox_tags=)` | `PATCH /api/documents/<id>/`, sends only the given fields; `custom_fields` replaces all custom fields of the document |
+| `document.save(remove_inbox_tags=False)` | `PATCH /api/documents/<id>/` with the changed fields, see [Changing documents](#changing-documents) |
+| `document.refresh()` | `GET /api/documents/<id>/` |
+| `document.delete()` | `DELETE /api/documents/<id>/`, moves the document to the trash |
 | `documents.next_asn()` | `GET /api/documents/next_asn/` |
 | `tags`, `correspondents`, `document_types`, `custom_fields`: `where()`, `order_by()`, `limit()`, `count()`, `exists()`, `first()`, `to_list()`, `async for` | `GET /api/tags/`, `/api/correspondents/`, `/api/document_types/`, `/api/custom_fields/` (custom fields need the permission to view them) |
 
@@ -151,6 +194,10 @@ Every request sends `Accept: application/json; version=10`, so Paperless-ngx 3.0
 - Models derive from `PaperlessModel`. A field without a default is one that API version 10 always
   sends, `X | None` marks a field that can be null. Unknown fields are ignored, and text fields reject
   values that are not strings.
+- Objects of a collection derive from `PaperlessEntity`. Changeable ones derive from `TrackedEntity`, which
+  remembers the loaded values, saves, refreshes and deletes. `parse_model()` binds them to the transport they
+  were loaded with; the remembered values and the transport are attributes of the object, not fields, so
+  they are not part of `to_dict()`, `repr()` or `==`.
 
 ## Errors
 
