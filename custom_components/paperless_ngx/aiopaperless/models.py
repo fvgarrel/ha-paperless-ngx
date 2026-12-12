@@ -192,6 +192,54 @@ class UiSettings(PaperlessModel):
     permissions: list[str]
 
 
+class CustomFieldDataType(StrEnum):
+    """Data type of a custom field."""
+
+    STRING = "string"
+    URL = "url"
+    DATE = "date"
+    BOOLEAN = "boolean"
+    INTEGER = "integer"
+    FLOAT = "float"
+    MONETARY = "monetary"
+    DOCUMENT_LINK = "documentlink"
+    SELECT = "select"
+    LONG_TEXT = "longtext"
+    UNKNOWN = "unknown"
+
+    @classmethod
+    @override
+    def _missing_(cls, value: object) -> Self:
+        """Map data types unknown to this client to UNKNOWN instead of failing."""
+        return cls.UNKNOWN
+
+
+@dataclass(frozen=True, kw_only=True)
+class CustomField(PaperlessModel):
+    """A custom field from /api/custom_fields/.
+
+    Listing the fields needs the permission to view custom fields.
+    """
+
+    id: int
+    name: str
+    data_type: CustomFieldDataType
+
+
+@dataclass(frozen=True, kw_only=True)
+class CustomFieldInstance(PaperlessModel):
+    """The value of a custom field on a document.
+
+    The value is the JSON value the server sends, and its type depends on
+    the data type of the field: a date field holds an ISO date such as
+    "2026-12-31", a monetary field a text such as "EUR12.50". A field can be
+    on a document without a value, which is None then.
+    """
+
+    field: int
+    value: Any
+
+
 @dataclass(frozen=True, kw_only=True)
 class Document(PaperlessModel):
     """Metadata of a document from /api/documents/, without its content.
@@ -199,7 +247,8 @@ class Document(PaperlessModel):
     The client requests exactly these fields. created is a date since API
     version 9. user_can_change tells whether the user of the token may change
     the document; it is None in responses to changes, where the server sends
-    the full permissions instead.
+    the full permissions instead. custom_fields lists the custom fields on the
+    document with their values.
     """
 
     id: int
@@ -211,6 +260,7 @@ class Document(PaperlessModel):
     added: datetime
     archive_serial_number: int | None
     original_file_name: str | None
+    custom_fields: list[CustomFieldInstance]
     user_can_change: bool | None = None
 
 

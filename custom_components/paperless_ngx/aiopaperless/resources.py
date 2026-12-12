@@ -9,7 +9,15 @@ from typing import Any, ClassVar, Final
 from ._transport import Query, Transport, parse_model
 from .const import DEFAULT_PAGE_SIZE
 from .exceptions import PaperlessResponseError
-from .models import Correspondent, Document, DocumentType, PaperlessModel, Tag
+from .models import (
+    Correspondent,
+    CustomField,
+    CustomFieldInstance,
+    Document,
+    DocumentType,
+    PaperlessModel,
+    Tag,
+)
 
 # The document endpoints can leave out fields. Requesting only the fields of
 # the model keeps the large content field out of the response.
@@ -105,6 +113,13 @@ class DocumentTypesResource(NamedObjectsResource[DocumentType]):
     _model = DocumentType
 
 
+class CustomFieldsResource(NamedObjectsResource[CustomField]):
+    """Endpoints below /api/custom_fields/."""
+
+    _path = "custom_fields/"
+    _model = CustomField
+
+
 class DocumentsResource(Resource):
     """Endpoints below /api/documents/."""
 
@@ -145,14 +160,18 @@ class DocumentsResource(Resource):
         *,
         title: str | None = None,
         tags: Collection[int] | None = None,
+        custom_fields: Iterable[CustomFieldInstance] | None = None,
         remove_inbox_tags: bool = False,
     ) -> Document:
         """Change fields of a document and return the changed document.
 
         Only the given fields are sent; None leaves a field unchanged.
-        tags replaces all tags of the document. remove_inbox_tags removes
-        every inbox tag and its child tags on the server, except inbox tags
-        that tags adds. Needs the permission to change the document.
+        tags replaces all tags of the document. custom_fields replaces all
+        custom fields of the document: fields that are left out are removed
+        from it. Their values are sent as JSON, so a date is an ISO date text.
+        remove_inbox_tags removes every inbox tag and its child tags on the
+        server, except inbox tags that tags adds. Needs the permission to
+        change the document.
 
         Raises ValueError if nothing would change.
         """
@@ -161,6 +180,11 @@ class DocumentsResource(Resource):
             body["title"] = title
         if tags is not None:
             body["tags"] = builtins.list(tags)
+        if custom_fields is not None:
+            body["custom_fields"] = [
+                {"field": instance.field, "value": instance.value}
+                for instance in custom_fields
+            ]
         if remove_inbox_tags:
             body["remove_inbox_tags"] = True
         if not body:
