@@ -9,7 +9,9 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 # Let Home Assistant install its httpx alias before respx is imported.
 addopts = "-p no:respx"
-pythonpath = ["."]
+# custom_components/paperless_ngx makes the client importable as `aiopaperless`
+# for its own tests in lib/aiopaperless/tests.
+pythonpath = [".", "custom_components/paperless_ngx"]
 testpaths = ["tests"]
 
 # Ruff configuration taken from Home Assistant Core, so the code keeps

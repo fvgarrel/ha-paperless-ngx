@@ -38,7 +38,8 @@ under your user profile.
 ```shell
 uv venv -p 3.14 .venv
 uv pip install -p .venv -r requirements_test.txt
-.venv/bin/pytest --cov   # fails below 95 % coverage
+.venv/bin/pytest -p no:pytest_homeassistant lib/aiopaperless/tests --cov --cov-fail-under=0
+.venv/bin/pytest --cov --cov-append   # fails below 95 % coverage
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/mypy custom_components
 ```

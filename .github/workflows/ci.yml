@@ -52,10 +52,20 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           activate-environment: true
       - run: uv pip install -r requirements_test.txt
-      - name: Run tests
+      - name: Run client library tests
+        # The library tests run without the Home Assistant test plugin.
+        # The coverage limit is checked after the integration tests below.
+        run: >-
+          pytest lib/aiopaperless/tests
+          -p no:pytest_homeassistant
+          --cov
+          --cov-report=
+          --cov-fail-under=0
+      - name: Run integration tests
         run: >-
           pytest
           --cov
+          --cov-append
           --cov-report=term
           --cov-report=xml
       - uses: actions/upload-artifact@v7
