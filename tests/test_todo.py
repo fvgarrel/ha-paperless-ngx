@@ -710,6 +710,66 @@ async def test_complete_and_set_due_date(
 
 
 @WITH_DUE_DATES
+async def test_reopen_and_set_due_date(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """Reopening an item and setting its due date sends one change."""
+    await setup_integration(hass, mock_config_entry)
+    document = mock_paperless.documents.list.return_value[2]
+
+    with patch.object(PaperlessInboxCoordinator, "async_request_refresh"):
+        await _update_item(hass, item="1", status=TodoItemStatus.COMPLETED)
+        mock_paperless.documents.get.return_value = replace(document, tags=[3])
+        await _update_item(
+            hass, item="1", status=TodoItemStatus.NEEDS_ACTION, due_date="2027-01-10"
+        )
+
+    mock_paperless.documents.get.assert_called_once_with(1)
+    assert mock_paperless.documents.update.call_args_list[1] == call(
+        1,
+        title=None,
+        tags=[3, 1],
+        custom_fields=[
+            CustomFieldInstance(field=3, value=None),
+            CustomFieldInstance(field=1, value="2027-01-10"),
+        ],
+        remove_inbox_tags=False,
+    )
+    assert hass.states.get(ENTITY_ID).state == "3"
+
+
+@WITH_DUE_DATES
+async def test_due_date_rejected_message(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_paperless: AsyncMock,
+) -> None:
+    """The nested errors of rejected custom fields are part of the message."""
+    await setup_integration(hass, mock_config_entry)
+    mock_paperless.documents.get.return_value = (
+        mock_paperless.documents.list.return_value[2]
+    )
+    mock_paperless.documents.update.side_effect = PaperlessValidationError(
+        errors={
+            "custom_fields": [
+                {},
+                {"field": ['Invalid pk "1" - object does not exist.']},
+            ]
+        }
+    )
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _update_item(hass, item="1", due_date="2027-01-10")
+
+    assert err.value.translation_placeholders == {
+        "document": "Electricity bill December",
+        "errors": 'custom_fields: field: Invalid pk "1" - object does not exist.',
+    }
+
+
+@WITH_DUE_DATES
 async def test_due_date_of_read_only_document(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,

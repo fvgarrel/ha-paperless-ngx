@@ -47,7 +47,7 @@ Open the entry under **Settings → Devices & services → Paperless-ngx** and s
 
 | Option | Description |
 | --- | --- |
-| Due date field | A custom field of the type date in Paperless-ngx. Its values are the due dates of the items in the inbox to-do list, and changing a due date in the list changes the field. Listing the fields needs the permission to view custom fields. Default: no field |
+| Due date field | A custom field of type date in Paperless-ngx. Its values are the due dates of the items in the inbox to-do list. Changing a due date in the list changes the field, and clearing it removes the field from the document. Listing the fields needs the permission to view custom fields. Default: no field |
 
 ## Development
 

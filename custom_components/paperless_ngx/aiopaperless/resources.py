@@ -169,6 +169,8 @@ class DocumentsResource(Resource):
         tags replaces all tags of the document. custom_fields replaces all
         custom fields of the document: fields that are left out are removed
         from it. Their values are sent as JSON, so a date is an ISO date text.
+        The server checks all given values again, so for example a document
+        link to a document the user may not change is rejected.
         remove_inbox_tags removes every inbox tag and its child tags on the
         server, except inbox tags that tags adds. Needs the permission to
         change the document.

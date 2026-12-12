@@ -179,7 +179,7 @@
   "issues": {
     "due_date_field_missing": {
       "title": "Due date field not found",
-      "description": "The custom field selected for the due dates of {title} no longer exists or is no longer a date field. Until you select another field in the options of the Paperless-ngx entry, the inbox to-do list shows no due dates."
+      "description": "The custom field selected for the due dates of {title} no longer exists or is no longer a date field. Until you select another date field or No field in the options of the Paperless-ngx entry, the inbox to-do list shows no due dates."
     }
   },
   "options": {
@@ -195,8 +195,9 @@
           "due_date_field": "Due date field"
         },
         "data_description": {
-          "due_date_field": "Custom field of the type date that holds the due dates of the documents in the inbox to-do list. Changing a due date in the list changes this field."
-        }
+          "due_date_field": "Custom field of type date that holds the due dates of the documents in the inbox to-do list. Changing a due date in the list changes this field, and clearing it removes the field from the document."
+        },
+        "title": "Paperless-ngx options"
       }
     }
   },

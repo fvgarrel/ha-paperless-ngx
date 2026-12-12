@@ -11,15 +11,16 @@ from custom_components.paperless_ngx.aiopaperless import (
     PaperlessForbiddenError,
     PaperlessResponseError,
 )
-from custom_components.paperless_ngx.const import CONF_DUE_DATE_FIELD
-from homeassistant.config_entries import ConfigEntryState
+from custom_components.paperless_ngx.const import CONF_DUE_DATE_FIELD, DOMAIN
+from homeassistant.config_entries import ConfigEntryState, ConfigFlowResult
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import issue_registry as ir
 
 from . import setup_integration
 
 
-def _choices(result: dict) -> tuple[list[dict[str, str]], str]:
+def _choices(result: ConfigFlowResult) -> tuple[list[dict[str, str]], str]:
     """Return the options and the default of the due date field of a form."""
     schema = result["data_schema"].schema
     [key] = schema
@@ -94,6 +95,28 @@ async def test_selected_field_no_longer_available(
     result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
 
     assert _choices(result)[1] == "none"
+
+
+@pytest.mark.parametrize("mock_options", [{CONF_DUE_DATE_FIELD: 9}])
+@pytest.mark.parametrize("selection", ["none", "3"])
+async def test_selection_resolves_issue(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    issue_registry: ir.IssueRegistry,
+    selection: str,
+) -> None:
+    """Selecting another field or no field resolves the missing field issue."""
+    await setup_integration(hass, mock_config_entry)
+    issue_id = f"due_date_field_missing_{mock_config_entry.entry_id}"
+    assert issue_registry.async_get_issue(DOMAIN, issue_id) is not None
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_DUE_DATE_FIELD: selection}
+    )
+    await hass.async_block_till_done()
+
+    assert issue_registry.async_get_issue(DOMAIN, issue_id) is None
 
 
 @pytest.mark.parametrize(

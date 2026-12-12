@@ -90,15 +90,26 @@ def _name(names: Mapping[int, str], object_id: int | None) -> str | None:
     return _escape(name)
 
 
+def _messages(value: Any) -> list[str]:
+    """Return the messages of an error value.
+
+    Errors of custom fields are nested: a list with the errors by field of
+    each custom field, empty for the valid ones.
+    """
+    if isinstance(value, Mapping):
+        return [
+            f"{key}: {text}"
+            for key, item in value.items()
+            if (text := " ".join(_messages(item)))
+        ]
+    if isinstance(value, list):
+        return [message for item in value for message in _messages(item)]
+    return [str(value)]
+
+
 def _format_errors(errors: Mapping[str, Any]) -> str:
     """Return the errors by field of a rejected change as one line."""
-    parts: list[str] = []
-    for field, messages in errors.items():
-        text = (
-            messages if not isinstance(messages, list) else " ".join(map(str, messages))
-        )
-        parts.append(f"{field}: {text}")
-    return "; ".join(parts)
+    return "; ".join(_messages(errors))
 
 
 class PaperlessInboxTodoListEntity(
@@ -315,7 +326,9 @@ class PaperlessInboxTodoListEntity(
                 # Add back the inbox tags that completing removed.
                 tags = [*current.tags, *(completion.removed_tags - set(current.tags))]
             if set_due:
-                # The value of the change is a date: due times are not supported.
+                # The value of the change is a date: due times are not
+                # supported. Paperless-ngx replaces all custom fields, so the
+                # others are sent unchanged and are checked again.
                 custom_fields = self._with_due(current.custom_fields, item.due)
         changed = await self._async_request(
             document,

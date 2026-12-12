@@ -179,7 +179,7 @@
   "issues": {
     "due_date_field_missing": {
       "title": "Feld für das Fälligkeitsdatum nicht gefunden",
-      "description": "Das benutzerdefinierte Feld, das für die Fälligkeitsdaten von {title} ausgewählt ist, existiert nicht mehr oder ist kein Datumsfeld mehr. Bis du in den Optionen des Paperless-ngx-Eintrags ein anderes Feld auswählst, zeigt die To-do-Liste des Posteingangs keine Fälligkeitsdaten."
+      "description": "Das benutzerdefinierte Feld, das für die Fälligkeitsdaten von {title} ausgewählt ist, existiert nicht mehr oder ist kein Datumsfeld mehr. Bis du in den Optionen des Paperless-ngx-Eintrags ein anderes Datumsfeld oder „Kein Feld“ auswählst, zeigt die To-do-Liste des Posteingangs keine Fälligkeitsdaten."
     }
   },
   "options": {
@@ -195,8 +195,9 @@
           "due_date_field": "Feld für das Fälligkeitsdatum"
         },
         "data_description": {
-          "due_date_field": "Benutzerdefiniertes Feld vom Typ Datum, das die Fälligkeitsdaten der Dokumente in der To-do-Liste des Posteingangs enthält. Wenn du in der Liste ein Fälligkeitsdatum änderst, ändert sich dieses Feld."
-        }
+          "due_date_field": "Benutzerdefiniertes Feld vom Typ Datum, das die Fälligkeitsdaten der Dokumente in der To-do-Liste des Posteingangs enthält. Wenn du in der Liste ein Fälligkeitsdatum änderst, ändert sich dieses Feld, und wenn du es löschst, wird das Feld vom Dokument entfernt."
+        },
+        "title": "Paperless-ngx-Optionen"
       }
     }
   },

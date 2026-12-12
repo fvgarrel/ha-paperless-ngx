@@ -105,10 +105,14 @@ async def _async_due_date_field(
     try:
         fields = await api.custom_fields.list([field_id])
     except PaperlessError as err:
-        # For example without the permission to view custom fields.
+        # For example without the permission to view custom fields. An issue
+        # from an earlier setup is kept, since the field may still be gone.
         LOGGER.debug("Could not check the due date field %s: %s", field_id, err)
         return int(field_id)
-    if any(field.data_type is CustomFieldDataType.DATE for field in fields):
+    if any(
+        field.id == field_id and field.data_type is CustomFieldDataType.DATE
+        for field in fields
+    ):
         ir.async_delete_issue(hass, DOMAIN, issue_id)
         return int(field_id)
     ir.async_create_issue(
