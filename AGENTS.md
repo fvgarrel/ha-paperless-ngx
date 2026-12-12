@@ -12,7 +12,7 @@ Core and ships its own client for the Paperless-ngx REST API, `aiopaperless`.
 | `custom_components/paperless_ngx/aiopaperless/` | Our async client library. It lives inside the integration so the release zip ships it |
 | `lib/aiopaperless/` | Packaging of the client as a standalone wheel (`pyproject.toml`), its README and its tests |
 | `tests/` | Integration tests with `pytest-homeassistant`, Syrupy snapshots in `snapshots/`, JSON fixtures in `fixtures/` |
-| `.github/workflows/` | `ci.yml` (Ruff, mypy, pylint, pytest), `validate.yml` (hassfest, Marketplace validation), `release.yml` (writes the tag version into `manifest.json` and attaches `paperless_ngx.zip` to the release) |
+| `.github/workflows/` | `ci.yml` (Ruff, mypy, pylint, pytest), `validate.yml` (hassfest, Marketplace validation), `release.yml` (writes the tag version into the `manifest.json` inside `paperless_ngx.zip` and attaches the zip to the release; it does not commit, so bump `version` in `manifest.json` and `pyproject.toml` before a release) |
 | `hacs.json` | Marketplace metadata: minimum Home Assistant version and zip release |
 | `pyproject.toml` | Ruff, pylint and mypy configuration taken from Home Assistant Core, pytest and coverage settings |
 | `requirements_test.txt` | Pinned Home Assistant and tool versions used by CI |

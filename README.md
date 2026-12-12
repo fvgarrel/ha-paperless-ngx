@@ -12,11 +12,19 @@ entities when you switch to this version.
 
 ### Marketplace
 
-1. Open the Marketplace in Home Assistant.
-2. Add `fvgarrel/ha-paperless-ngx` as a custom repository with the category **Integration**.
-   Custom repositories need the Marketplace to be connected to GitHub.
-3. Install **Paperless-ngx** and restart Home Assistant.
-4. Go to **Settings → Devices & services → Add integration** and pick **Paperless-ngx**.
+[![Open your Home Assistant instance and add this repository to the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=fvgarrel&repository=ha-paperless-ngx&category=integration)
+
+1. Select the button above to open this repository in the Marketplace of your Home Assistant instance.
+   Without the button: open the Marketplace and add `fvgarrel/ha-paperless-ngx` as a custom repository
+   with the category **Integration**. Custom repositories need the Marketplace to be connected to GitHub.
+2. Install **Paperless-ngx**. The Marketplace asks you to confirm that it replaces the built-in
+   integration with the same domain.
+3. Restart Home Assistant.
+4. Add the integration:
+
+   [![Open your Home Assistant instance and start setting up Paperless-ngx.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=paperless_ngx)
+
+   Or go to **Settings → Devices & services → Add integration** and pick **Paperless-ngx**.
 
 ### Manual
 
@@ -51,5 +59,7 @@ PYTHONPATH=custom_components/paperless_ngx:lib/aiopaperless/tests .venv/bin/pyli
 - **Validate**: hassfest and the Marketplace repository validation, on every PR, on `main` and nightly.
 - **CI**: Ruff, mypy (strict) and pylint with the configuration of Home Assistant Core, and pytest with a
   coverage minimum of 95 %.
-- **Release**: publishing a GitHub release with a tag like `v0.2.0` writes that version into
-  `manifest.json` and attaches `paperless_ngx.zip`, which the Marketplace installs.
+- **Release**: publishing a GitHub release with a tag like `v0.2.0` writes that version into the
+  `manifest.json` inside `paperless_ngx.zip` and attaches the zip to the release. The Marketplace
+  installs this zip. The workflow does not commit to the repository, so bump `version` in
+  `manifest.json` and `pyproject.toml` in a pull request before you publish the release.
