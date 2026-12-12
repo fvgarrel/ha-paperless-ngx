@@ -38,4 +38,13 @@ under your user profile.
 uv venv -p 3.14 .venv
 uv pip install -p .venv -r requirements_test.txt
 .venv/bin/pytest
+.venv/bin/ruff check . && .venv/bin/ruff format --check .
+.venv/bin/mypy custom_components
 ```
+
+## Continuous integration
+
+- **Validate**: hassfest and the HACS action, on every PR, on `main` and nightly.
+- **CI**: Ruff, mypy (strict, as in Core) and pytest with a coverage minimum of 95 %.
+- **Release**: publishing a GitHub release with a tag like `v0.2.0` writes that version into
+  `manifest.json` and attaches `paperless_ngx.zip`, which HACS installs.

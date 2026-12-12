@@ -18,9 +18,7 @@ from pytest_homeassistant.common import (
     snapshot_platform,
 )
 
-from custom_components.paperless_ngx.coordinator import (
-    UPDATE_INTERVAL_STATISTICS,
-)
+from custom_components.paperless_ngx.coordinator import UPDATE_INTERVAL_STATISTICS
 from homeassistant.const import STATE_UNAVAILABLE, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er

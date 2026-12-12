@@ -13,8 +13,8 @@ from pypaperless.exceptions import (
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, patch
 
-from homeassistant import config_entries
 from custom_components.paperless_ngx.const import DOMAIN
+from homeassistant import config_entries
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.const import CONF_API_KEY, CONF_URL
 from homeassistant.core import HomeAssistant
