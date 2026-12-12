@@ -12,8 +12,7 @@ from homeassistant.components.todo import (
     TodoListEntity,
     TodoListEntityFeature,
 )
-from homeassistant.const import EVENT_CORE_CONFIG_UPDATE
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -119,31 +118,14 @@ class PaperlessInboxTodoListEntity(
         super().__init__(coordinator, INBOX_DESCRIPTION)
         self._statistics = statistics
         self._completed: dict[int, _Completion] = {}
-        self._language: str | None = None
         self._link_text = LINK_TEXT_DEFAULT
 
     @override
     async def async_added_to_hass(self) -> None:
-        """Translate the link in the descriptions into the system language."""
+        """Load the text of the link in the descriptions."""
         await super().async_added_to_hass()
-        await self._async_translate_link()
-        self.async_on_remove(
-            self.hass.bus.async_listen(
-                EVENT_CORE_CONFIG_UPDATE, self._async_core_config_updated
-            )
-        )
-
-    async def _async_core_config_updated(self, event: Event) -> None:
-        """Translate the link again when the system language changes."""
-        if self.hass.config.language != self._language:
-            await self._async_translate_link()
-            self.async_write_ha_state()
-
-    async def _async_translate_link(self) -> None:
-        """Load the text of the link in the system language."""
-        self._language = self.hass.config.language
         translations = await async_get_translations(
-            self.hass, self._language, "common", {DOMAIN}
+            self.hass, self.hass.config.language, "common", {DOMAIN}
         )
         self._link_text = translations.get(LINK_TEXT_KEY, LINK_TEXT_DEFAULT)
 
