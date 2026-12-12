@@ -5,14 +5,23 @@ it is awaited through count(), exists(), first() or to_list(), or iterated
 with ``async for``. Every method that changes a query returns a new one.
 """
 
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Callable,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from contextlib import aclosing
 import copy
 from dataclasses import dataclass
+from datetime import date
 from itertools import batched
-from typing import Any, Final, Self, override
+from typing import Any, Final, Literal, Self, override
 
 from ._transport import Query as QueryParams, QueryValue, Transport
+from .bulk import UNSET, BulkOperation, BulkResult, Unset, run_bulk_operations
 from .const import DEFAULT_PAGE_SIZE
 from .exceptions import PaperlessResponseError
 from .fields import (
@@ -23,10 +32,22 @@ from .fields import (
     SortableField,
     compile_conditions,
 )
-from .models import Document, PaperlessEntity, id_of, parse_model
+from .models import (
+    CustomField,
+    Document,
+    HasId,
+    JsonValue,
+    PaperlessEntity,
+    custom_field_json,
+    id_of,
+    parse_model,
+)
 
 # Objects per page when only the IDs of the matches are requested.
 ID_PAGE_SIZE: Final = 10_000
+
+BULK_EDIT_PATH: Final = "documents/bulk_edit/"
+BULK_DELETE_PATH: Final = "documents/delete/"
 
 type OrderKey = Ordering | SortableField
 
@@ -307,7 +328,11 @@ class Query[ModelT: PaperlessEntity, FieldsT]:
 
 
 class DocumentQuery(Query[Document, DocumentFields]):
-    """A lazy query of documents, with the full-text search of Paperless-ngx."""
+    """A lazy query of documents, with the full-text search of Paperless-ngx.
+
+    update() and delete() change all matching documents on the server
+    without loading them.
+    """
 
     __slots__ = ("_search",)
 
@@ -361,3 +386,167 @@ class DocumentQuery(Query[Document, DocumentFields]):
             name, value = self._search
             params[name] = value
         return params
+
+    async def update(
+        self,
+        *,
+        correspondent: int | HasId | Literal[Unset.UNSET] | None = UNSET,
+        document_type: int | HasId | Literal[Unset.UNSET] | None = UNSET,
+        storage_path: int | HasId | Literal[Unset.UNSET] | None = UNSET,
+        add_tags: Iterable[int | HasId] = (),
+        remove_tags: Iterable[int | HasId] = (),
+        set_custom_fields: Mapping[int | CustomField, JsonValue | date] | None = None,
+        remove_custom_fields: Iterable[int | CustomField] = (),
+        wait: bool = True,
+        all_documents: bool = False,
+    ) -> BulkResult:
+        """Change all matching documents on the server, without loading them.
+
+        correspondent, document_type and storage_path set the field to an ID
+        or an object with an ID, None clears it. add_tags and remove_tags add
+        and remove tags. set_custom_fields adds custom fields with their
+        values, or changes the values; a date becomes an ISO date text.
+        remove_custom_fields removes custom fields.
+
+        The IDs of the matching documents are fetched first, so a query with
+        limit() changes only that many documents. Each kind of change is a
+        bulk edit of its own, sent in the order of the parameters. They are
+        not atomic: if one fails, the earlier ones stay. Since
+        Paperless-ngx 3.5 the server runs each bulk edit as a task; update()
+        waits until it has finished and raises PaperlessTaskError if it
+        failed. With wait=False it returns as soon as the tasks are queued.
+
+        Raises ValueError if nothing is changed, if a tag or custom field is
+        both added and removed, or if the query has no condition, search or
+        limit, unless all_documents is True. Raises PaperlessForbiddenError,
+        and changes nothing, if the user may not change every matching
+        document.
+        """
+        operations = [
+            BulkOperation(
+                name=f"set_{name}",
+                path=BULK_EDIT_PATH,
+                body={
+                    "method": f"set_{name}",
+                    "parameters": {name: None if value is None else id_of(value)},
+                },
+            )
+            for name, value in (
+                ("correspondent", correspondent),
+                ("document_type", document_type),
+                ("storage_path", storage_path),
+            )
+            if not isinstance(value, Unset)
+        ]
+        added = _unique_ids(add_tags)
+        removed = _unique_ids(remove_tags)
+        _check_disjoint("tag", added, removed)
+        if added or removed:
+            operations.append(
+                BulkOperation(
+                    name="modify_tags",
+                    path=BULK_EDIT_PATH,
+                    body={
+                        "method": "modify_tags",
+                        "parameters": {"add_tags": added, "remove_tags": removed},
+                    },
+                )
+            )
+        values = _custom_field_values(set_custom_fields or {})
+        removed = _unique_ids(remove_custom_fields)
+        _check_disjoint("custom field", list(values), removed)
+        if values or removed:
+            operations.append(
+                BulkOperation(
+                    name="modify_custom_fields",
+                    path=BULK_EDIT_PATH,
+                    body={
+                        "method": "modify_custom_fields",
+                        "parameters": {
+                            # JSON object keys are texts.
+                            "add_custom_fields": {
+                                str(field_id): value
+                                for field_id, value in values.items()
+                            },
+                            "remove_custom_fields": removed,
+                        },
+                    },
+                )
+            )
+        if not operations:
+            msg = "update() needs at least one change"
+            raise ValueError(msg)
+        return await self._run_bulk(operations, wait=wait, all_documents=all_documents)
+
+    async def delete(
+        self, *, wait: bool = True, all_documents: bool = False
+    ) -> BulkResult:
+        """Move all matching documents to the trash, without loading them.
+
+        The IDs of the matching documents are fetched first, so a query with
+        limit() deletes only that many documents. Since Paperless-ngx 3.5
+        the server deletes them in a task; delete() waits until it has
+        finished, unless wait is False, see update().
+
+        Raises ValueError if the query has no condition, search or limit,
+        unless all_documents is True. Raises PaperlessForbiddenError, and
+        deletes nothing, if the user may not delete every matching document.
+        """
+        return await self._run_bulk(
+            [BulkOperation(name="delete", path=BULK_DELETE_PATH)],
+            wait=wait,
+            all_documents=all_documents,
+        )
+
+    async def _run_bulk(
+        self, operations: Sequence[BulkOperation], *, wait: bool, all_documents: bool
+    ) -> BulkResult:
+        """Send bulk edits for the IDs of the matching documents."""
+        params = self._params()
+        restricted = (
+            params is None
+            or self._limit is not None
+            or any(name != "ordering" for name in params)
+        )
+        if not restricted and not all_documents:
+            msg = (
+                "The query has no condition and would change every document; "
+                "pass all_documents=True if that is intended"
+            )
+            raise ValueError(msg)
+        if params is None or self._limit == 0:
+            return BulkResult()
+        # IDs instead of the filters of the query: the server would apply
+        # every bulk edit to the documents that match at that time, and
+        # Paperless-ngx before 3.6 ignores filters it cannot parse.
+        if not (ids := await self._ids(params, self._limit)):
+            return BulkResult()
+        return await run_bulk_operations(
+            self._endpoint.transport, operations, ids, wait=wait
+        )
+
+
+def _unique_ids(items: Iterable[int | HasId]) -> list[int]:
+    """Return the IDs of objects without duplicates, in their order."""
+    return list(dict.fromkeys(id_of(item) for item in items))
+
+
+def _check_disjoint(kind: str, added: Iterable[int], removed: Iterable[int]) -> None:
+    """Raise ValueError if an object is both added and removed."""
+    if both := sorted(set(added) & set(removed)):
+        msg = f"Cannot add and remove the same {kind}: {both}"
+        raise ValueError(msg)
+
+
+def _custom_field_values(
+    values: Mapping[int | CustomField, JsonValue | date],
+) -> dict[int, JsonValue]:
+    """Return the values of custom fields by field ID, as they are sent."""
+    result: dict[int, JsonValue] = {}
+    for field, value in values.items():
+        field_id = id_of(field)
+        if field_id in result:
+            msg = f"Custom field {field_id} is set twice"
+            raise ValueError(msg)
+        result[field_id] = custom_field_json(value)
+    return result

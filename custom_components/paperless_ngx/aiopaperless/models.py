@@ -84,6 +84,25 @@ def id_of(item: int | HasId) -> int:
     return item_id
 
 
+def custom_field_json(value: JsonValue | date) -> JsonValue:
+    """Return the value of a custom field as it is sent to the server.
+
+    A date becomes an ISO date text. Raises TypeError for a value that is
+    not JSON, and for a datetime, since custom fields hold dates.
+    """
+    if isinstance(value, datetime):
+        msg = f"Expected a JSON value or a date, got {value!r}"
+        raise TypeError(msg)
+    if isinstance(value, date):
+        return value.isoformat()
+    try:
+        json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError) as err:
+        msg = f"Expected a JSON value or a date, got {value!r}"
+        raise TypeError(msg) from err
+    return value
+
+
 def field_names(model: type[PaperlessModel]) -> str:
     """Return the fields of a model as the "fields" parameter lists them."""
     return ",".join(item.name for item in fields(cast(Any, model)))
@@ -555,17 +574,7 @@ class Document(TrackedEntity):
         TypeError for a value that is not JSON.
         """
         field_id = id_of(field)
-        if isinstance(value, datetime):
-            msg = f"Expected a JSON value or a date, got {value!r}"
-            raise TypeError(msg)
-        if isinstance(value, date):
-            value = value.isoformat()
-        try:
-            json.dumps(value, allow_nan=False)
-        except (TypeError, ValueError) as err:
-            msg = f"Expected a JSON value or a date, got {value!r}"
-            raise TypeError(msg) from err
-        instance = CustomFieldInstance(field=field_id, value=value)
+        instance = CustomFieldInstance(field=field_id, value=custom_field_json(value))
         for index, current in enumerate(self.custom_fields):
             if current.field == field_id:
                 self.custom_fields[index] = instance
