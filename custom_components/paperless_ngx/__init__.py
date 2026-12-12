@@ -90,7 +90,6 @@ async def _get_paperless_api(
 
     try:
         await api.initialize()
-        await api.statistics()  # test permissions on api
     except PaperlessConnectionError as err:
         raise ConfigEntryNotReady(
             translation_domain=DOMAIN,

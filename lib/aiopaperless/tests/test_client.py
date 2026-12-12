@@ -17,10 +17,12 @@ from aiopaperless import (
     PaperlessTimeoutError,
     PaperlessUnsupportedVersionError,
     PaperlessValidationError,
+    Profile,
     RemoteVersion,
     ServiceStatus,
     Statistics,
     SystemStatus,
+    UiSettings,
 )
 from conftest import TOKEN, MockPaperless, load_fixture
 import pytest
@@ -88,9 +90,36 @@ async def test_initialize(client: PaperlessClient, paperless: MockPaperless) -> 
 
     assert client.api_version == 10
     assert client.server_version == "3.6.0"
+    assert client.profile == Profile(email="", first_name="", last_name="")
     [request] = paperless.requests
     assert request.path == "/api/profile/"
     assert request.headers["Accept"] == f"application/json; version={API_VERSION}"
+
+
+async def test_initialize_profile(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """initialize() keeps the profile of the user, but not the token in it."""
+    paperless.reply("/api/profile/", load_fixture("profile.json"))
+
+    await client.initialize()
+
+    assert client.profile == Profile(
+        email="jane@example.com", first_name="Jane", last_name="Doe"
+    )
+    assert TOKEN not in repr(client.profile)
+
+
+async def test_initialize_invalid_profile(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """A profile response that does not parse is an unexpected response."""
+    paperless.reply("/api/profile/", {"email": None})
+
+    with pytest.raises(PaperlessResponseError, match="Profile"):
+        await client.initialize()
+    assert client.api_version is None
+    assert client.profile is None
 
 
 async def test_initialize_newer_server(
@@ -247,6 +276,52 @@ async def test_remote_version(
     assert await client.remote_version() == RemoteVersion(
         version="v2.3.0", update_available=True
     )
+
+
+async def test_ui_settings(client: PaperlessClient, paperless: MockPaperless) -> None:
+    """The UI settings are parsed, including the user and its permissions."""
+    paperless.reply("/api/ui_settings/", load_fixture("ui_settings.json"))
+
+    ui_settings = await client.ui_settings()
+
+    assert isinstance(ui_settings, UiSettings)
+    assert ui_settings.user.id == 3
+    assert ui_settings.user.username == "jane"
+    assert ui_settings.user.first_name == "Jane"
+    assert ui_settings.user.groups == [1]
+    assert ui_settings.settings["language"] == "de-de"
+    assert "view_uisettings" in ui_settings.permissions
+    [request] = paperless.requests
+    assert request.path == "/api/ui_settings/"
+
+
+async def test_ui_settings_without_names(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """The server leaves out empty first and last names."""
+    data = load_fixture("ui_settings.json")
+    del data["user"]["first_name"]
+    del data["user"]["last_name"]
+    paperless.reply("/api/ui_settings/", data)
+
+    user = (await client.ui_settings()).user
+
+    assert user.first_name == ""
+    assert user.last_name == ""
+
+
+async def test_ui_settings_forbidden(
+    client: PaperlessClient, paperless: MockPaperless
+) -> None:
+    """Without the permission to view UI settings the request is forbidden."""
+    paperless.reply(
+        "/api/ui_settings/",
+        status=403,
+        body='{"detail": "You do not have permission to perform this action."}',
+    )
+
+    with pytest.raises(PaperlessForbiddenError):
+        await client.ui_settings()
 
 
 @pytest.mark.parametrize("version", [None, 3])

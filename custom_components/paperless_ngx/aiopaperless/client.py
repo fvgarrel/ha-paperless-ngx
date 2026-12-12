@@ -6,7 +6,7 @@ from typing import Self, override
 import aiohttp
 from yarl import URL
 
-from ._transport import Transport
+from ._transport import Transport, parse_model
 from .const import (
     API_VERSION,
     DEFAULT_TIMEOUT,
@@ -14,7 +14,7 @@ from .const import (
     HEADER_SERVER_VERSION,
 )
 from .exceptions import PaperlessUnsupportedVersionError
-from .models import RemoteVersion, Statistics, SystemStatus
+from .models import Profile, RemoteVersion, Statistics, SystemStatus, UiSettings
 from .resources import DocumentsResource
 
 
@@ -69,6 +69,7 @@ class PaperlessClient:
         self._documents = DocumentsResource(self._transport)
         self._api_version: int | None = None
         self._server_version: str | None = None
+        self._profile: Profile | None = None
 
     @override
     def __repr__(self) -> str:
@@ -96,6 +97,11 @@ class PaperlessClient:
         return self._server_version
 
     @property
+    def profile(self) -> Profile | None:
+        """Return the profile of the user of the token, known after initialize()."""
+        return self._profile
+
+    @property
     def documents(self) -> DocumentsResource:
         """Return the endpoints below /api/documents/."""
         return self._documents
@@ -108,6 +114,7 @@ class PaperlessClient:
 
         The profile endpoint is used because every authenticated user may
         read it. The API root only redirects to the API documentation.
+        Afterwards, the profile property holds the profile of the user.
         """
         response = await self._transport.request("GET", "profile/")
         raw_version = response.headers.get(HEADER_API_VERSION)
@@ -128,8 +135,10 @@ class PaperlessClient:
                 f"{API_VERSION} (Paperless-ngx 3.0) is required"
             )
             raise PaperlessUnsupportedVersionError(msg)
+        profile = parse_model(Profile, response.json())
         self._api_version = api_version
         self._server_version = response.headers.get(HEADER_SERVER_VERSION)
+        self._profile = profile
 
     async def statistics(self) -> Statistics:
         """Return document statistics visible to the user."""
@@ -142,6 +151,14 @@ class PaperlessClient:
     async def remote_version(self) -> RemoteVersion:
         """Return the latest Paperless-ngx release known to the server."""
         return await self._transport.get_model(RemoteVersion, "remote_version/")
+
+    async def ui_settings(self) -> UiSettings:
+        """Return the web interface settings and the user of the token.
+
+        This is the only endpoint that reports the username. It needs the
+        permission to view UI settings.
+        """
+        return await self._transport.get_model(UiSettings, "ui_settings/")
 
     async def close(self) -> None:
         """Close the session if the client created it."""

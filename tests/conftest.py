@@ -9,9 +9,11 @@ from yarl import URL
 
 from custom_components.paperless_ngx.aiopaperless import (
     DocumentsResource,
+    Profile,
     RemoteVersion,
     Statistics,
     SystemStatus,
+    UiSettings,
 )
 from custom_components.paperless_ngx.const import DOMAIN
 from homeassistant.core import HomeAssistant
@@ -50,11 +52,25 @@ def mock_statistic_data_update() -> Generator[MagicMock]:
     return load_json_object_fixture("test_data_statistic_update.json", DOMAIN)
 
 
+@pytest.fixture
+def mock_profile_data() -> Generator[MagicMock]:
+    """Return test profile data."""
+    return load_json_object_fixture("test_data_profile.json", DOMAIN)
+
+
+@pytest.fixture
+def mock_ui_settings_data() -> Generator[MagicMock]:
+    """Return test UI settings data."""
+    return load_json_object_fixture("test_data_ui_settings.json", DOMAIN)
+
+
 @pytest.fixture(autouse=True)
 def mock_paperless(
     mock_statistic_data: MagicMock,
     mock_status_data: MagicMock,
     mock_remote_version_data: MagicMock,
+    mock_profile_data: MagicMock,
+    mock_ui_settings_data: MagicMock,
 ) -> Generator[AsyncMock]:
     """Mock the Paperless-ngx client."""
     with (
@@ -71,6 +87,7 @@ def mock_paperless(
 
         paperless.server_url = URL("http://paperless.example.com/")
         paperless.server_version = "2.3.0"
+        paperless.profile = Profile.from_dict(mock_profile_data)
         paperless.initialize.return_value = None
         paperless.documents = create_autospec(DocumentsResource, instance=True)
         paperless.documents.next_asn.return_value = 100
@@ -79,6 +96,7 @@ def mock_paperless(
         paperless.remote_version.return_value = RemoteVersion.from_dict(
             mock_remote_version_data
         )
+        paperless.ui_settings.return_value = UiSettings.from_dict(mock_ui_settings_data)
 
         yield paperless
 

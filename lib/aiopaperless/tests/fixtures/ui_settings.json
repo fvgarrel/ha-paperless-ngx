@@ -1,0 +1,23 @@
+{
+  "user": {
+    "id": 3,
+    "username": "jane",
+    "is_staff": false,
+    "is_superuser": false,
+    "groups": [1],
+    "first_name": "Jane",
+    "last_name": "Doe"
+  },
+  "settings": {
+    "language": "de-de",
+    "update_checking": { "backend_setting": "default" },
+    "trash_delay": 30,
+    "version": "3.6.0",
+    "app_title": null,
+    "app_logo": null,
+    "auditlog_enabled": true,
+    "email_enabled": false,
+    "ai_enabled": false
+  },
+  "permissions": ["view_document", "view_uisettings", "change_uisettings"]
+}

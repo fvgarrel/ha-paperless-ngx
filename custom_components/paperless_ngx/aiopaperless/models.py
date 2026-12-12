@@ -8,7 +8,7 @@ newer servers add are ignored, so they do not break parsing.
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Self, override
+from typing import Any, Self, override
 
 from mashumaro import DataClassDictMixin
 from mashumaro.config import BaseConfig
@@ -148,3 +148,45 @@ class RemoteVersion(PaperlessModel):
 
     version: str
     update_available: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class Profile(PaperlessModel):
+    """Response of /api/profile/ for the user of the token.
+
+    Every authenticated user may read it. The response also contains the
+    API token and has no username; neither is part of this model.
+    """
+
+    email: str
+    first_name: str
+    last_name: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class UiSettingsUser(PaperlessModel):
+    """The user of the token as reported by /api/ui_settings/.
+
+    The server leaves out first and last name if they are empty.
+    """
+
+    id: int
+    username: str
+    is_staff: bool
+    is_superuser: bool
+    groups: list[int]
+    first_name: str = ""
+    last_name: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class UiSettings(PaperlessModel):
+    """Response of /api/ui_settings/.
+
+    settings holds the settings of the web interface as sent by the server.
+    permissions lists the permissions of the user, such as "view_document".
+    """
+
+    user: UiSettingsUser
+    settings: dict[str, Any]
+    permissions: list[str]

@@ -47,11 +47,11 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
                 }
             )
 
-            errors = await self._validate_input(user_input)
+            client, errors = await self._validate_input(user_input)
 
-            if not errors:
+            if client is not None:
                 return self.async_create_entry(
-                    title=user_input[CONF_URL], data=user_input
+                    title=await _async_entry_title(client), data=user_input
                 )
 
         return self.async_show_form(
@@ -74,7 +74,7 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
                 }
             )
 
-            errors = await self._validate_input(user_input)
+            _, errors = await self._validate_input(user_input)
 
             if not errors:
                 return self.async_update_reload_and_abort(entry, data=user_input)
@@ -113,7 +113,7 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             updated_data = {**entry.data, CONF_API_KEY: user_input[CONF_API_KEY]}
 
-            errors = await self._validate_input(updated_data)
+            _, errors = await self._validate_input(updated_data)
 
             if not errors:
                 return self.async_update_reload_and_abort(
@@ -129,7 +129,13 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def _validate_input(self, user_input: dict[str, Any]) -> dict[str, str]:
+    async def _validate_input(
+        self, user_input: dict[str, Any]
+    ) -> tuple[PaperlessClient | None, dict[str, str]]:
+        """Connect to Paperless-ngx with the user input.
+
+        Return the initialized client, or None and the errors to show.
+        """
         errors: dict[str, str] = {}
 
         try:
@@ -141,7 +147,6 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
                 ),
             )
             await client.initialize()
-            await client.statistics()  # test permissions on api
         except ValueError:
             # The URL is not an absolute http or https URL.
             errors[CONF_URL] = "cannot_connect"
@@ -160,5 +165,24 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
         except Exception as err:  # noqa: BLE001
             LOGGER.exception("Unexpected exception: %s", err)
             errors["base"] = "unknown"
+        else:
+            return client, {}
 
-        return errors
+        return None, errors
+
+
+async def _async_entry_title(client: PaperlessClient) -> str:
+    """Return the title of a new entry: the user and the host of the server.
+
+    The user is the first name from the profile. Without one, it is the
+    username, which needs the permission to view UI settings, and without
+    that the title is only the host.
+    """
+    host = client.server_url.host_port_subcomponent or str(client.server_url)
+    name = client.profile.first_name.strip() if client.profile else ""
+    if not name:
+        try:
+            name = (await client.ui_settings()).user.username
+        except PaperlessError as err:
+            LOGGER.debug("Could not read the username for the entry title: %s", err)
+    return f"{name} @ {host}" if name else host
