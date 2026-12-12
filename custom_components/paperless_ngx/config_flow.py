@@ -66,18 +66,15 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
 
         errors: dict[str, str] = {}
         if user_input is not None:
-            self._async_abort_entries_match(
-                {
-                    CONF_URL: user_input[CONF_URL],
-                    CONF_API_KEY: user_input[CONF_API_KEY],
-                }
-            )
+            self._async_abort_if_configured(user_input)
 
             client, errors = await self._validate_input(user_input)
 
             if client is not None:
+                data = _entry_data(user_input, client)
+                self._async_abort_if_configured(data)
                 return self.async_create_entry(
-                    title=await _async_entry_title(client), data=user_input
+                    title=await _async_entry_title(client), data=data
                 )
 
         return self.async_show_form(
@@ -93,17 +90,14 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
 
         errors: dict[str, str] = {}
         if user_input is not None:
-            self._async_abort_entries_match(
-                {
-                    CONF_URL: user_input[CONF_URL],
-                    CONF_API_KEY: user_input[CONF_API_KEY],
-                }
-            )
+            self._async_abort_if_configured(user_input)
 
-            _, errors = await self._validate_input(user_input)
+            client, errors = await self._validate_input(user_input)
 
-            if not errors:
-                return self.async_update_reload_and_abort(entry, data=user_input)
+            if client is not None:
+                data = _entry_data(user_input, client)
+                self._async_abort_if_configured(data)
+                return self.async_update_reload_and_abort(entry, data=data)
 
         if user_input is not None:
             suggested_values = user_input
@@ -155,6 +149,13 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    @callback
+    def _async_abort_if_configured(self, data: Mapping[str, Any]) -> None:
+        """Abort if an entry with the URL and API key exists."""
+        self._async_abort_entries_match(
+            {CONF_URL: data[CONF_URL], CONF_API_KEY: data[CONF_API_KEY]}
+        )
+
     async def _validate_input(
         self, user_input: dict[str, Any]
     ) -> tuple[PaperlessClient | None, dict[str, str]]:
@@ -174,7 +175,7 @@ class PaperlessConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             await client.initialize()
         except ValueError:
-            # The URL is not an absolute http or https URL.
+            # The input is neither an http or https URL nor a host.
             errors[CONF_URL] = "cannot_connect"
         except PaperlessConnectionError:
             errors[CONF_URL] = "cannot_connect"
@@ -248,6 +249,16 @@ class PaperlessOptionsFlow(OptionsFlowWithReload):
                 }
             ),
         )
+
+
+def _entry_data(user_input: dict[str, Any], client: PaperlessClient) -> dict[str, Any]:
+    """Return the entry data with the URL of the server instead of the input.
+
+    For a host without a scheme, the client has found out whether the server
+    uses https or http. Saving its URL keeps it from trying again on every
+    start, and from falling back to http when https is unavailable for a while.
+    """
+    return {**user_input, CONF_URL: str(client.server_url)}
 
 
 async def _async_entry_title(client: PaperlessClient) -> str:

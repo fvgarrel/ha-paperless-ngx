@@ -38,8 +38,12 @@ Installing this custom integration overrides the built-in one, because both use 
 
 ## Configuration
 
-You need the URL of your Paperless-ngx instance and an API token. You can create a token in Paperless-ngx
+You need the address of your Paperless-ngx instance and an API token. You can create a token in Paperless-ngx
 under your user profile.
+
+Enter the address as a hostname or IP address, optionally with port and path, such as `paperless.local:8000`,
+or as a full URL, such as `https://paperless.example.com`. Without `http://` or `https://`, the integration
+tries HTTPS first and HTTP if the server cannot be reached with HTTPS, and saves the URL that works.
 
 ### Options
 

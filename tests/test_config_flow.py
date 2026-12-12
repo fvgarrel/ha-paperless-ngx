@@ -1,10 +1,11 @@
 """Tests for the Paperless-ngx config flow."""
 
 from collections.abc import Generator
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pytest_homeassistant.common import MockConfigEntry, patch
+from yarl import URL
 
 from custom_components.paperless_ngx.aiopaperless import (
     PaperlessConnectionError,
@@ -24,6 +25,9 @@ from homeassistant.data_entry_flow import FlowResultType
 from .const import USER_INPUT_ONE, USER_INPUT_REAUTH, USER_INPUT_TWO
 
 ENTRY_TITLE = "Jane @ paperless.example.com"
+# The URL of the server that the mocked client reports. It is saved in the
+# entry instead of the input.
+SERVER_URL = "http://paperless.example.com/"
 NO_FIRST_NAME = {"email": "jane@example.com", "first_name": "", "last_name": "Doe"}
 
 
@@ -55,7 +59,7 @@ async def test_full_config_flow(hass: HomeAssistant, mock_paperless: AsyncMock) 
     config_entry = result["result"]
     assert config_entry.title == ENTRY_TITLE
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert config_entry.data == USER_INPUT_ONE
+    assert config_entry.data == {**USER_INPUT_ONE, CONF_URL: SERVER_URL}
     mock_paperless.ui_settings.assert_not_called()
 
 
@@ -98,7 +102,7 @@ async def test_config_flow_title_host(
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "paperless.example.com"
-    assert result["data"] == USER_INPUT_ONE
+    assert result["data"] == {**USER_INPUT_ONE, CONF_URL: SERVER_URL}
 
 
 @pytest.mark.usefixtures("mock_setup_entry")
@@ -142,8 +146,36 @@ async def test_full_reconfigure_flow(
 
     assert result_configure["type"] is FlowResultType.ABORT
     assert result_configure["reason"] == "reconfigure_successful"
-    assert mock_config_entry.data == USER_INPUT_TWO
+    assert mock_config_entry.data == {**USER_INPUT_TWO, CONF_URL: SERVER_URL}
     assert mock_config_entry.title == "Paperless-ngx"
+
+
+async def test_config_flow_host(
+    hass: HomeAssistant,
+    mock_paperless_client: MagicMock,
+    mock_paperless: AsyncMock,
+) -> None:
+    """Test a host is passed to the client and the URL it found is saved."""
+    mock_paperless.server_url = URL("http://paperless.example.com:8000/")
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {**USER_INPUT_ONE, CONF_URL: "paperless.example.com:8000"},
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Jane @ paperless.example.com:8000"
+    assert result["data"] == {
+        **USER_INPUT_ONE,
+        CONF_URL: "http://paperless.example.com:8000/",
+    }
+    assert mock_paperless_client.call_args.args == (
+        "paperless.example.com:8000",
+        USER_INPUT_ONE[CONF_API_KEY],
+    )
 
 
 async def test_config_flow_invalid_url(hass: HomeAssistant) -> None:
@@ -159,7 +191,7 @@ async def test_config_flow_invalid_url(hass: HomeAssistant) -> None:
     ):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
-            user_input={**USER_INPUT_ONE, CONF_URL: "paperless.example.com"},
+            user_input={**USER_INPUT_ONE, CONF_URL: "ftp://paperless.example.com"},
         )
 
     assert result["type"] is FlowResultType.FORM
@@ -221,7 +253,7 @@ async def test_config_flow_error_handling(
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == ENTRY_TITLE
-    assert result["data"] == USER_INPUT_ONE
+    assert result["data"] == {**USER_INPUT_ONE, CONF_URL: SERVER_URL}
 
 
 @pytest.mark.parametrize(
@@ -366,3 +398,46 @@ async def test_config_already_exists_reconfigure(
 
     assert result_configure["type"] is FlowResultType.ABORT
     assert result_configure["reason"] == "already_configured"
+
+
+async def test_config_already_exists_server_url(
+    hass: HomeAssistant, mock_paperless: AsyncMock
+) -> None:
+    """Test a host aborts if an entry has the URL the client found."""
+    MockConfigEntry(
+        domain=DOMAIN, data={**USER_INPUT_ONE, CONF_URL: SERVER_URL}
+    ).add_to_hass(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {**USER_INPUT_ONE, CONF_URL: "paperless.example.com"},
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    mock_paperless.initialize.assert_called_once()
+
+
+@pytest.mark.usefixtures("mock_setup_entry")
+async def test_config_already_exists_server_url_reconfigure(
+    hass: HomeAssistant, mock_paperless: AsyncMock
+) -> None:
+    """Test reconfiguring aborts if another entry has the URL the client found."""
+    MockConfigEntry(
+        domain=DOMAIN, data={**USER_INPUT_ONE, CONF_URL: SERVER_URL}
+    ).add_to_hass(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data=USER_INPUT_TWO)
+    entry.add_to_hass(hass)
+
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {**USER_INPUT_ONE, CONF_URL: "paperless.example.com"},
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data == USER_INPUT_TWO

@@ -1,12 +1,16 @@
 """Client for the Paperless-ngx REST API."""
 
+import contextlib
+import ipaddress
+import logging
+import re
 from types import TracebackType
 from typing import Self, override
 
 import aiohttp
 from yarl import URL
 
-from ._transport import Transport
+from ._transport import Response, Transport
 from .bulk import wait_for_task
 from .const import (
     API_VERSION,
@@ -14,7 +18,7 @@ from .const import (
     HEADER_API_VERSION,
     HEADER_SERVER_VERSION,
 )
-from .exceptions import PaperlessUnsupportedVersionError
+from .exceptions import PaperlessConnectionError, PaperlessUnsupportedVersionError
 from .models import (
     Profile,
     RemoteVersion,
@@ -30,6 +34,11 @@ from .resources import (
     DocumentTypesResource,
     TagsResource,
 )
+
+_LOGGER = logging.getLogger(__package__)
+
+# The start of a URL with a scheme, such as "https://".
+_SCHEME_PREFIX = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 
 
 def _api_url(url: str | URL) -> URL:
@@ -49,6 +58,25 @@ def _api_url(url: str | URL) -> URL:
     if path.endswith("/api"):
         path = path.removesuffix("/api")
     return base.with_path(f"{path}/api/").with_query(None).with_fragment(None)
+
+
+def _api_urls(url: str | URL) -> tuple[URL, ...]:
+    """Return the API base URLs to try for a server URL or host.
+
+    A URL with a scheme gives one base URL. A host or IP address without a
+    scheme, optionally with port and path, gives the https and the http base
+    URL, in this order.
+
+    Raises ValueError if the URL is not an absolute http or https URL.
+    """
+    text = str(url).strip()
+    if _SCHEME_PREFIX.match(text):
+        return (_api_url(text),)
+    with contextlib.suppress(ValueError):
+        if ipaddress.ip_address(text).version == 6:
+            # URLs have IPv6 addresses in brackets.
+            text = f"[{text}]"
+    return (_api_url(f"https://{text}"), _api_url(f"http://{text}"))
 
 
 class PaperlessClient:
@@ -75,10 +103,15 @@ class PaperlessClient:
     ) -> None:
         """Initialize the client.
 
-        Raises ValueError if url is not an absolute http or https URL.
+        url is the URL of the server, or its host or IP address, optionally
+        with port and path, such as ``paperless.local:8000``. For a host
+        without a scheme, initialize() tries https first and then http.
+
+        Raises ValueError if url is neither an http or https URL nor a host.
         """
+        self._api_urls = _api_urls(url)
         self._transport = Transport(
-            _api_url(url), token, session=session, timeout=timeout
+            self._api_urls[0], token, session=session, timeout=timeout
         )
         self._documents = DocumentsResource(self._transport)
         self._tags = TagsResource(self._transport)
@@ -96,12 +129,20 @@ class PaperlessClient:
 
     @property
     def base_url(self) -> URL:
-        """Return the base URL of the API."""
+        """Return the base URL of the API.
+
+        For a host without a scheme, this is the https URL until
+        initialize() has found the URL that reaches the server.
+        """
         return self._transport.base_url
 
     @property
     def server_url(self) -> URL:
-        """Return the URL of the Paperless-ngx web interface."""
+        """Return the URL of the Paperless-ngx web interface.
+
+        For a host without a scheme, this is the https URL until
+        initialize() has found the URL that reaches the server.
+        """
         return self.base_url.with_path(self.base_url.path.removesuffix("api/"))
 
     @property
@@ -153,8 +194,13 @@ class PaperlessClient:
         The profile endpoint is used because every authenticated user may
         read it. The API root only redirects to the API documentation.
         Afterwards, the profile property holds the profile of the user.
+
+        For a host without a scheme, https is tried first, and http only if
+        the server cannot be reached with https. If the server answers with
+        https, even with an error, http is not tried. After a successful
+        call, the client keeps the URL that worked.
         """
-        response = await self._transport.request("GET", "profile/")
+        response = await self._request_profile()
         raw_version = response.headers.get(HEADER_API_VERSION)
         if raw_version is None:
             msg = (
@@ -177,6 +223,24 @@ class PaperlessClient:
         self._api_version = api_version
         self._server_version = response.headers.get(HEADER_SERVER_VERSION)
         self._profile = profile
+        self._api_urls = (self.base_url,)
+
+    async def _request_profile(self) -> Response:
+        """Request the profile at the first API URL that reaches the server.
+
+        Raises the error of the last URL if none does.
+        """
+        *first_urls, last_url = self._api_urls
+        for api_url in first_urls:
+            self._transport.base_url = api_url
+            try:
+                return await self._transport.request("GET", "profile/")
+            except PaperlessConnectionError as err:
+                _LOGGER.debug(
+                    "Cannot connect to %s, trying the next URL: %s", api_url, err
+                )
+        self._transport.base_url = last_url
+        return await self._transport.request("GET", "profile/")
 
     async def statistics(self) -> Statistics:
         """Return document statistics visible to the user."""

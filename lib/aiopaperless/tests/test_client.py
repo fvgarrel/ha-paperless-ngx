@@ -1,6 +1,7 @@
 """Tests for the Paperless-ngx client."""
 
 from datetime import UTC, datetime
+from typing import Any
 
 import aiohttp
 from aiopaperless import (
@@ -24,6 +25,7 @@ from aiopaperless import (
     SystemStatus,
     UiSettings,
 )
+from aiopaperless._transport import Response
 from conftest import TOKEN, MockPaperless, load_fixture
 import pytest
 from yarl import URL
@@ -60,11 +62,32 @@ def test_server_url(url: str, expected: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("paperless.example.com", "https://paperless.example.com/api/"),
+        (
+            " paperless.example.com:8000/paperless ",
+            "https://paperless.example.com:8000/paperless/api/",
+        ),
+        ("192.168.1.2:8000", "https://192.168.1.2:8000/api/"),
+        ("fd00::2", "https://[fd00::2]/api/"),
+        ("[fd00::2]:8000", "https://[fd00::2]:8000/api/"),
+        (URL("paperless.example.com:8000"), "https://paperless.example.com:8000/api/"),
+        (" https://paperless.example.com ", "https://paperless.example.com/api/"),
+        ("HTTP://paperless.example.com", "http://paperless.example.com/api/"),
+    ],
+)
+def test_base_url_host(url: str | URL, expected: str) -> None:
+    """A host without a scheme starts with https."""
+    assert PaperlessClient(url, TOKEN).base_url == URL(expected)
+
+
+@pytest.mark.parametrize(
     "url",
     [
-        "paperless.example.com",
-        "paperless.example.com:8000",
-        "192.168.1.2:8000",
+        "",
+        "paperless.example.com:99999",
+        "[::1",
         "ftp://paperless.example.com",
         "https://",
         "http://[::1",
@@ -72,7 +95,7 @@ def test_server_url(url: str, expected: str) -> None:
     ],
 )
 def test_invalid_url(url: str) -> None:
-    """URLs that are not absolute http or https URLs are rejected."""
+    """Anything but an http or https URL or a host is rejected."""
     with pytest.raises(ValueError, match="URL"):
         PaperlessClient(url, TOKEN)
 
@@ -510,6 +533,114 @@ async def test_empty_body(client: PaperlessClient, paperless: MockPaperless) -> 
 
     with pytest.raises(PaperlessResponseError):
         await client.statistics()
+
+
+def _record_base_urls(
+    client: PaperlessClient, monkeypatch: pytest.MonkeyPatch
+) -> list[URL]:
+    """Return a list that gets the base URL of every request of the client."""
+    transport = client._transport  # noqa: SLF001
+    request = transport.request
+    base_urls: list[URL] = []
+
+    async def record(method: str, path: str, **kwargs: Any) -> Response:
+        base_urls.append(transport.base_url)
+        return await request(method, path, **kwargs)
+
+    monkeypatch.setattr(transport, "request", record)
+    return base_urls
+
+
+async def test_initialize_host_http_fallback(
+    paperless: MockPaperless,
+    session: aiohttp.ClientSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A host is tried with http if https cannot reach the server.
+
+    The mock server speaks plain HTTP, so the TLS handshake of https fails.
+    """
+    server_url = URL(paperless.url)
+    client = PaperlessClient(server_url.host_port_subcomponent, TOKEN, session=session)
+    base_urls = _record_base_urls(client, monkeypatch)
+
+    await client.initialize()
+
+    assert client.server_url == server_url
+    assert client.base_url == server_url / "api/"
+    assert base_urls == [server_url.with_scheme("https") / "api/", client.base_url]
+    assert client.profile is not None
+    [request] = paperless.requests
+    assert request.path == "/api/profile/"
+
+    # Once a URL worked, the client keeps it.
+    await client.initialize()
+
+    assert base_urls[2:] == [client.base_url]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        PaperlessInvalidTokenError(status=401),
+        PaperlessResponseError(status=302),
+        PaperlessUnsupportedVersionError(),
+    ],
+)
+async def test_initialize_host_no_fallback_when_server_answers(
+    session: aiohttp.ClientSession,
+    monkeypatch: pytest.MonkeyPatch,
+    error: PaperlessError,
+) -> None:
+    """No http request follows if the server answers with https, even with an error."""
+    client = PaperlessClient("paperless.example.com", TOKEN, session=session)
+    base_urls: list[URL] = []
+
+    async def answer(method: str, path: str, **kwargs: Any) -> Response:
+        base_urls.append(client.base_url)
+        raise error
+
+    monkeypatch.setattr(client._transport, "request", answer)  # noqa: SLF001
+
+    with pytest.raises(type(error)):
+        await client.initialize()
+
+    assert base_urls == [URL("https://paperless.example.com/api/")]
+
+
+async def test_initialize_host_unreachable(
+    session: aiohttp.ClientSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The error of http is raised if neither https nor http works."""
+    client = PaperlessClient("127.0.0.1:9", TOKEN, session=session)
+    base_urls = _record_base_urls(client, monkeypatch)
+
+    with pytest.raises(PaperlessConnectionError, match="http://127.0.0.1:9/"):
+        await client.initialize()
+
+    assert base_urls == [
+        URL("https://127.0.0.1:9/api/"),
+        URL("http://127.0.0.1:9/api/"),
+    ]
+
+    # Without a URL that worked, the next call tries https again.
+    with pytest.raises(PaperlessConnectionError):
+        await client.initialize()
+
+    assert base_urls[2] == URL("https://127.0.0.1:9/api/")
+
+
+async def test_initialize_url_no_fallback(
+    session: aiohttp.ClientSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A URL with a scheme is not tried with another scheme."""
+    client = PaperlessClient("https://127.0.0.1:9", TOKEN, session=session)
+    base_urls = _record_base_urls(client, monkeypatch)
+
+    with pytest.raises(PaperlessConnectionError):
+        await client.initialize()
+
+    assert base_urls == [URL("https://127.0.0.1:9/api/")]
 
 
 async def test_connection_error(session: aiohttp.ClientSession) -> None:
