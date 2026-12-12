@@ -20,7 +20,7 @@
   ],
   "quality_scale": "platinum",
   "requirements": [
-    "pypaperless==5.2.3"
+    "pypaperless>=5.2.3"
   ],
   "version": "0.1.0"
 }
