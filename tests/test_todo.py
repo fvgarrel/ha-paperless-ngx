@@ -143,8 +143,7 @@ async def test_link_in_system_language(
 
     items = await _items(hass_ws_client)
     assert items[0]["description"] == (
-        "[Dokument in Paperless-ngx öffnen]"
-        "(http://paperless.example.com/documents/3/details)"
+        "[In Paperless-ngx öffnen](http://paperless.example.com/documents/3/details)"
     )
 
 
