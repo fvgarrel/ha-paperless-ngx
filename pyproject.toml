@@ -1,11 +1,3 @@
-[project]
-name = "ha-paperless-ngx"
-# Placeholder, like "version" in manifest.json. The release workflow writes the tag version
-# into the manifest.json of the release zip, so these values are never bumped by hand.
-version = "0.0.0"
-description = "Paperless-ngx custom integration for Home Assistant"
-requires-python = ">=3.14.2"
-
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
