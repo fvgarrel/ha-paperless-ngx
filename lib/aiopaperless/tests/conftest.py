@@ -51,8 +51,9 @@ class MockPaperless:
     """Local HTTP server that answers with canned responses.
 
     Like Paperless-ngx, it rejects API versions it does not allow with 406,
-    answers /api/ with an API root and adds the version headers to responses
-    for requests with the right token.
+    redirects the API root to the API documentation, answers the profile
+    endpoint and adds the version headers to responses for requests with
+    the right token.
     """
 
     url: str
@@ -103,7 +104,9 @@ class MockPaperless:
             )
         reply = self.replies.get(request.path)
         if reply is None and request.path == "/api/":
-            reply = Reply(body=json.dumps({"documents": f"{self.url}api/documents/"}))
+            reply = Reply(status=302, headers={"Location": "schema/view/"})
+        if reply is None and request.path == "/api/profile/":
+            reply = Reply(body=json.dumps({"email": "", "first_name": ""}))
         if reply is None:
             return web.Response(status=599, text=f"no reply for {request.path}")
         if reply.delay:

@@ -88,7 +88,7 @@ async def test_initialize(client: PaperlessClient, paperless: MockPaperless) -> 
     assert client.api_version == 10
     assert client.server_version == "3.6.0"
     [request] = paperless.requests
-    assert request.path == "/api/"
+    assert request.path == "/api/profile/"
     assert request.headers["Accept"] == f"application/json; version={API_VERSION}"
 
 
@@ -151,7 +151,7 @@ async def test_initialize_invalid_token(
     client: PaperlessClient, paperless: MockPaperless
 ) -> None:
     """initialize() reports a rejected token."""
-    paperless.reply("/api/", status=401, body='{"detail": "Invalid token."}')
+    paperless.reply("/api/profile/", status=401, body='{"detail": "Invalid token."}')
 
     with pytest.raises(PaperlessInvalidTokenError):
         await client.initialize()

@@ -114,8 +114,11 @@ class PaperlessClient:
 
         Raises PaperlessUnsupportedVersionError if the server does not
         support API version 10, i.e. Paperless-ngx is older than 3.0.
+
+        The profile endpoint is used because every authenticated user may
+        read it. The API root only redirects to the API documentation.
         """
-        _, headers = await self._request("GET", "")
+        _, headers = await self._request("GET", "profile/")
         raw_version = headers.get(HEADER_API_VERSION)
         if raw_version is None:
             msg = (

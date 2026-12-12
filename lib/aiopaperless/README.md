@@ -24,7 +24,7 @@ async def main() -> None:
 
 | Method | Endpoint |
 | --- | --- |
-| `initialize()` | `GET /api/`, checks `X-Api-Version` and reads `X-Version` |
+| `initialize()` | `GET /api/profile/`, checks `X-Api-Version` and reads `X-Version` |
 | `statistics()` | `GET /api/statistics/` |
 | `status()` | `GET /api/status/` (needs the system status permission) |
 | `remote_version()` | `GET /api/remote_version/` |
