@@ -63,8 +63,18 @@ jobs:
         run: pylint lib/aiopaperless/tests
 
   tests:
-    name: Pytest
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The versions pinned in requirements_test.txt.
+          - name: Pytest
+            homeassistant: pinned
+          # The oldest Home Assistant version that hacs.json allows.
+          - name: Pytest (minimum Home Assistant)
+            homeassistant: minimum
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -72,6 +82,11 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           activate-environment: true
       - run: uv pip install -r requirements_test.txt
+      - name: Install the minimum Home Assistant version from hacs.json
+        if: matrix.homeassistant == 'minimum'
+        run: |
+          version="$(jq -r .homeassistant hacs.json)"
+          uv pip install "homeassistant==${version}" "pytest-homeassistant[bluetooth]==${version}"
       - name: Run client library tests
         run: >-
           pytest -c lib/aiopaperless/pyproject.toml lib/aiopaperless/tests
@@ -86,7 +101,7 @@ jobs:
           --cov-report=term
           --cov-report=xml
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && matrix.homeassistant == 'pinned'
         with:
           name: coverage
           path: coverage.xml
