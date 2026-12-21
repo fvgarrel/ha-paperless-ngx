@@ -8,3 +8,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # pytest-homeassistant requires exactly its own Home Assistant version,
+      # so both have to move in one pull request.
+      home-assistant:
+        patterns:
+          - homeassistant
+          - pytest-homeassistant
