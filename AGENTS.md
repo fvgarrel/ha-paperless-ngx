@@ -89,6 +89,9 @@ pytest -c lib/aiopaperless/pyproject.toml lib/aiopaperless/tests --cov --cov-rep
 pytest --cov --cov-append
 ```
 
+- Dependabot updates `homeassistant` and `pytest-homeassistant` together in one pull request (group
+  `home-assistant` in `.github/dependabot.yml`), because each `pytest-homeassistant` release requires exactly
+  its own Home Assistant version.
 - CI runs the tests a second time against the minimum Home Assistant version in `hacs.json`, with the
   `pytest-homeassistant` release of that version. To run them locally, install these on top of
   `requirements_test.txt`, for example for 2026.12.0:
