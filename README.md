@@ -183,5 +183,34 @@ For anything else, enable debug logging on the entry, reproduce the problem and 
 
 ## Development
 
-The integration ships its own client for the Paperless-ngx API, [`aiopaperless`](lib/aiopaperless/README.md).
-Guidelines and the commands to run the checks are in [AGENTS.md](AGENTS.md).
+### Structure
+
+- `custom_components/paperless_ngx/`: the integration
+- `custom_components/paperless_ngx/aiopaperless/`: the client library, inside the integration so the release zip
+  ships it
+- `lib/aiopaperless/`: packaging, [README](lib/aiopaperless/README.md), tests and type checks of the client library
+- `tests/`: tests of the integration
+- `.github/workflows/`: CI, validation and release
+
+### Checks
+
+CI uses Python 3.14 and the versions pinned in `requirements_test.txt`, and runs the tests a second time with the
+minimum Home Assistant version in `hacs.json`. hassfest and the Marketplace validation only run in CI.
+
+```shell
+uv venv -p 3.14 .venv
+uv pip install -p .venv -r requirements_test.txt
+source .venv/bin/activate
+
+ruff check . && ruff format --check .
+mypy custom_components
+MYPYPATH=custom_components/paperless_ngx mypy lib/aiopaperless/type_checks
+pylint custom_components tests
+PYTHONPATH=custom_components/paperless_ngx:lib/aiopaperless/tests pylint lib/aiopaperless/tests
+
+# The 95 % coverage minimum applies to both runs combined.
+pytest -c lib/aiopaperless/pyproject.toml lib/aiopaperless/tests --cov --cov-report= --cov-fail-under=0
+pytest --cov --cov-append
+```
+
+Update snapshots with `pytest --snapshot-update` and review the diff.
