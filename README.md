@@ -185,12 +185,23 @@ For anything else, enable debug logging on the entry, reproduce the problem and 
 
 ### Structure
 
-- `custom_components/paperless_ngx/`: the integration
-- `custom_components/paperless_ngx/aiopaperless/`: the client library, inside the integration so the release zip
-  ships it
-- `lib/aiopaperless/`: packaging, [README](lib/aiopaperless/README.md), tests and type checks of the client library
-- `tests/`: tests of the integration
-- `.github/workflows/`: CI, validation and release
+| Path | Content |
+| --- | --- |
+| `custom_components/paperless_ngx/` | The integration |
+| `custom_components/paperless_ngx/aiopaperless/` | The client library for the Paperless-ngx API, inside the integration so the release zip ships it |
+| `custom_components/paperless_ngx/translations/` | Texts in English and German |
+| `custom_components/paperless_ngx/brand/` | Icons and logos |
+| `custom_components/paperless_ngx/quality_scale.yaml` | State of the rules of the Integration Quality Scale |
+| `lib/aiopaperless/` | Packaging, [README](lib/aiopaperless/README.md), tests and type checks of the client library |
+| `tests/` | Tests of the integration, with fixtures and snapshots |
+| `.github/workflows/ci.yml` | Ruff, mypy, pylint and pytest |
+| `.github/workflows/validate.yml` | hassfest and the Marketplace validation |
+| `.github/workflows/release.yml` | Attaches the zip for the Marketplace to a release, with the version from its tag |
+| `.github/dependabot.yml` | Updates of the dependencies and GitHub actions |
+| `hacs.json` | Metadata for the Marketplace, such as the minimum Home Assistant version |
+| `pyproject.toml` | Settings of Ruff, mypy, pylint, pytest and coverage |
+| `requirements_test.txt` | Pinned versions of Home Assistant and the tools for the checks |
+| `AGENTS.md` | Guidelines for AI agents |
 
 ### Checks
 
