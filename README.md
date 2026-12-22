@@ -1,77 +1,111 @@
 # Paperless-ngx for Home Assistant
 
-Custom integration for [Paperless-ngx](https://docs.paperless-ngx.com/), distributed through the Home Assistant Marketplace.
-It provides sensors for document statistics and system status, a to-do list of the documents in the
-inbox, and an update entity for the Paperless-ngx server version. It needs Paperless-ngx 3.0 or newer.
+Custom integration for [Paperless-ngx](https://docs.paperless-ngx.com/), the document management system, distributed
+through the Home Assistant Marketplace. It needs Paperless-ngx 3.0 or newer.
 
-This repository is the continuation of the `paperless_ngx` integration that ships with Home Assistant Core.
-It uses the same domain, unique IDs and config entry format, so an existing setup keeps all of its
-entities when you switch to this version.
+Use it, for example, to:
+
+- work through the documents in your inbox as a to-do list, with due dates,
+- show the number of documents and the system status on a dashboard,
+- get notified when documents wait in the inbox or about a new release of Paperless-ngx.
+
+It continues the `paperless_ngx` integration that ships with Home Assistant Core. It uses the same domain, so it
+replaces the built-in integration, and an existing setup keeps all of its entities.
 
 ## Installation
 
-### Marketplace
-
 [![Open your Home Assistant instance and add this repository to the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=fvgarrel&repository=ha-paperless-ngx&category=integration)
 
-1. Select the button above to open this repository in the Marketplace of your Home Assistant instance.
-   Without the button: open the Marketplace and add `fvgarrel/ha-paperless-ngx` as a custom repository
-   with the category **Integration**. Custom repositories need the Marketplace to be connected to GitHub.
-2. Install **Paperless-ngx**. The Marketplace asks you to confirm that it replaces the built-in
-   integration with the same domain.
-3. Restart Home Assistant.
-4. Add the integration:
+1. Select the button above, or add `fvgarrel/ha-paperless-ngx` with the category **Integration** as a custom
+   repository in the Marketplace. Custom repositories need the Marketplace to be connected to GitHub.
+2. Install **Paperless-ngx**, confirm that it replaces the built-in integration, and restart Home Assistant.
+3. Add the integration:
 
    [![Open your Home Assistant instance and start setting up Paperless-ngx.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=paperless_ngx)
 
    Or go to **Settings → Devices & services → Add integration** and pick **Paperless-ngx**.
 
-### Manual
+To install it manually, copy `custom_components/paperless_ngx` into the `custom_components` folder of your
+configuration instead of steps 1 and 2, and restart Home Assistant.
 
-Copy `custom_components/paperless_ngx` into the `custom_components` folder of your Home Assistant
-configuration and restart Home Assistant.
-
-### Migrating from the built-in integration
-
-Installing this custom integration overrides the built-in one, because both use the domain
-`paperless_ngx`. Your existing config entry, devices and entities are picked up unchanged after the restart.
+To switch from the built-in integration, skip step 3. Your entry, devices and entities stay as they are.
 
 ## Configuration
 
-You need the address of your Paperless-ngx instance and an API token. You can create a token in Paperless-ngx
-under your user profile.
-
-Enter the address as a hostname or IP address, optionally with port and path, such as `paperless.local:8000`,
-or as a full URL, such as `https://paperless.example.com`. Without `http://` or `https://`, the integration
-tries HTTPS first and HTTP if the server cannot be reached with HTTPS, and saves the URL that works.
-
-### Options
-
-Open the entry under **Settings → Devices & services → Paperless-ngx** and select **Configure**.
-
-| Option | Description |
+| Field | Description |
 | --- | --- |
-| Due date field | A custom field of type date in Paperless-ngx. Its values are the due dates of the items in the inbox to-do list. Changing a due date in the list changes the field, and clearing it removes the field from the document. Listing the fields needs the permission to view custom fields. Default: no field |
+| Host or URL | Host name or IP address, such as `paperless.local:8000`, or the URL, such as `https://paperless.example.com`. Without `http://` or `https://`, HTTPS is tried first, then HTTP. |
+| API key | An API token, which you create in Paperless-ngx in your user profile |
+| Verify SSL certificate | Turn it off for a self-signed certificate. |
+
+To change these later, open the entry under **Settings → Devices & services → Paperless-ngx** and select
+**Reconfigure**.
+
+Select **Configure** there to set the **Due date field**, a custom field of type date in Paperless-ngx. Its values
+are the due dates of the documents in the inbox to-do list. By default, no field is selected.
+
+## Entities
+
+| Entity | Description |
+| --- | --- |
+| Inbox (to-do list) | The documents in the inbox. Completing an item removes the inbox tags from the document. You can also rename documents and change their due dates. |
+| Total documents, Documents in inbox (sensors) | Number of documents |
+| Total characters, Tags, Correspondents, Document types (sensors) | More statistics, disabled by default |
+| Next archive serial number (sensor) | The next free number, disabled by default |
+| Total storage, Available storage (sensors) | Storage of the Paperless-ngx server |
+| Status database, Redis, sanity (sensors) | `ok`, `warning` or `error` |
+| Status index, classifier, Celery (sensors) | The same, disabled by default |
+| Software (update) | Shows a new release of Paperless-ngx |
+
+## Example
+
+Send a notification when the inbox is no longer empty. Change the entity ID to the one of your **Documents in inbox**
+sensor:
+
+```yaml
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.paperless_ngx_documents_in_inbox
+    above: 0
+actions:
+  - action: notify.notify
+    data:
+      title: Paperless-ngx
+      message: "{{ trigger.to_state.state }} documents are waiting in the inbox"
+```
+
+## Data updates
+
+The integration polls Paperless-ngx: the inbox and the next archive serial number every minute, the statistics every
+2 minutes, the system status every 5 minutes and the newest release once a day.
+
+## Known limitations
+
+- The to-do list cannot add or delete documents, and changes to the description of an item are discarded.
+- The entities only show what the user of the API token may see. The storage and status sensors and the update entity
+  need the permission to view the system status.
+- The update entity cannot install a release.
+
+## Troubleshooting
+
+| Problem | Solution |
+| --- | --- |
+| Invalid hostname or IP address | Check the address and port in a browser. For a self-signed certificate, turn off **Verify SSL certificate**. |
+| Invalid API key | Create a new token in your user profile in Paperless-ngx. |
+| The token does not have permission | Give the user of the token the missing permission in Paperless-ngx. |
+| Paperless-ngx 3.0 or newer is required | Update Paperless-ngx, then reload the entry. |
+| Due date field not found | Select another field in the options of the entry. |
+
+For anything else, enable debug logging on the entry, reproduce the problem and open an
+[issue](https://github.com/fvgarrel/ha-paperless-ngx/issues) with the log and the diagnostics.
+
+## Removal
+
+1. Go to **Settings → Devices & services → Paperless-ngx**, open the menu (⋮) of the entry and select **Delete**.
+2. Remove **Paperless-ngx** in the Marketplace, or delete `custom_components/paperless_ngx` for a manual
+   installation, and restart Home Assistant. The built-in integration is then available again.
 
 ## Development
 
-```shell
-uv venv -p 3.14 .venv
-uv pip install -p .venv -r requirements_test.txt
-.venv/bin/pytest -c lib/aiopaperless/pyproject.toml lib/aiopaperless/tests --cov --cov-fail-under=0
-.venv/bin/pytest --cov --cov-append   # fails below 95 % coverage
-.venv/bin/ruff check . && .venv/bin/ruff format --check .
-.venv/bin/mypy custom_components
-.venv/bin/pylint custom_components tests
-PYTHONPATH=custom_components/paperless_ngx:lib/aiopaperless/tests .venv/bin/pylint lib/aiopaperless/tests
-```
-
-## Continuous integration
-
-- **Validate**: hassfest and the Marketplace repository validation, on every PR, on `main` and nightly.
-- **CI**: Ruff, mypy (strict) and pylint with the configuration of Home Assistant Core, and pytest with a
-  coverage minimum of 95 %.
-- **Release**: publishing a GitHub release with a tag like `v0.2.0` writes that version into the
-  `manifest.json` inside `paperless_ngx.zip` and attaches the zip to the release. The Marketplace
-  installs this zip. In the repository, `version` in `manifest.json` stays at the placeholder `0.0.0`
-  and is never bumped by hand.
+The integration ships its own client for the Paperless-ngx API, [`aiopaperless`](lib/aiopaperless/README.md).
+Guidelines and the commands to run the checks are in [AGENTS.md](AGENTS.md).
