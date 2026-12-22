@@ -86,6 +86,10 @@ The status sensors are `ok`, `warning` or `error`.
 | Inbox (to-do list) | The documents in the inbox, with a link to each. Completing an item removes the inbox tags from the document. You can also rename documents and change their due dates. |
 | Software (update) | Shows a new release of Paperless-ngx |
 
+The integration has no actions or events of its own. In automations, use the
+[to-do list actions](https://www.home-assistant.io/integrations/todo/) `todo.get_items` and `todo.update_item` to read,
+complete, rename or reschedule the documents in the inbox.
+
 ## Examples
 
 Change the entity IDs to yours.
