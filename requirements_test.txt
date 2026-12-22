@@ -3,7 +3,7 @@ homeassistant==2026.12.2
 # the newest habluetooth is installed, which can lack what the plugin patches in every test.
 pytest-homeassistant[bluetooth]==2026.12.2
 pytest-cov==7.1.0
-ruff==0.17.6
+ruff==0.17.8
 pylint==4.2.0
 pylint-per-file-ignores==4.0.0
 mypy==2.5.0
