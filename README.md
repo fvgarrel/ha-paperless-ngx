@@ -53,14 +53,18 @@ are the due dates of the documents in the inbox to-do list. By default, no field
 | Total characters, Tags, Correspondents, Document types (sensors) | More statistics, disabled by default |
 | Next archive serial number (sensor) | The next free number, disabled by default |
 | Total storage, Available storage (sensors) | Storage of the Paperless-ngx server |
-| Status database, Redis, sanity (sensors) | `ok`, `warning` or `error` |
-| Status index, classifier, Celery (sensors) | The same, disabled by default |
+| Status database, Status Redis (sensors) | State of the database and of Redis, which queues the background tasks |
+| Status sanity (sensor) | Result of the last check for missing or damaged files |
+| Status index, Status classifier, Status Celery (sensors) | State of the search index, the automatic matching and the background tasks, disabled by default |
 | Software (update) | Shows a new release of Paperless-ngx |
 
-## Example
+The status sensors are `ok`, `warning` or `error`.
 
-Send a notification when the inbox is no longer empty. Change the entity ID to the one of your **Documents in inbox**
-sensor:
+## Examples
+
+Change the entity IDs to yours.
+
+Send a notification when the inbox is no longer empty:
 
 ```yaml
 triggers:
@@ -72,6 +76,43 @@ actions:
     data:
       title: Paperless-ngx
       message: "{{ trigger.to_state.state }} documents are waiting in the inbox"
+```
+
+Send a notification when a part of Paperless-ngx has a problem:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id:
+      - sensor.paperless_ngx_status_database
+      - sensor.paperless_ngx_status_redis
+      - sensor.paperless_ngx_status_sanity
+    to: error
+actions:
+  - action: notify.notify
+    data:
+      title: Paperless-ngx
+      message: "{{ trigger.to_state.name }} reports an error"
+```
+
+Send the titles of the documents in the inbox every Saturday:
+
+```yaml
+triggers:
+  - trigger: time
+    at: "10:00:00"
+    weekday: sat
+actions:
+  - action: todo.get_items
+    target:
+      entity_id: todo.paperless_ngx_inbox
+    data:
+      status: needs_action
+    response_variable: inbox
+  - action: notify.notify
+    data:
+      title: Documents in the inbox
+      message: "{{ inbox['todo.paperless_ngx_inbox']['items'] | map(attribute='summary') | join(', ') }}"
 ```
 
 ## Data updates
@@ -92,7 +133,7 @@ The integration polls Paperless-ngx: the inbox and the next archive serial numbe
 | --- | --- |
 | Invalid hostname or IP address | Check the address and port in a browser. For a self-signed certificate, turn off **Verify SSL certificate**. |
 | Invalid API key | Create a new token in your user profile in Paperless-ngx. |
-| The token does not have permission | Give the user of the token the missing permission in Paperless-ngx. |
+| The token does not have permission to access the API | Give the user of the token the missing permission in Paperless-ngx. |
 | Paperless-ngx 3.0 or newer is required | Update Paperless-ngx, then reload the entry. |
 | Due date field not found | Select another field in the options of the entry. |
 
@@ -104,6 +145,8 @@ For anything else, enable debug logging on the entry, reproduce the problem and 
 1. Go to **Settings → Devices & services → Paperless-ngx**, open the menu (⋮) of the entry and select **Delete**.
 2. Remove **Paperless-ngx** in the Marketplace, or delete `custom_components/paperless_ngx` for a manual
    installation, and restart Home Assistant. The built-in integration is then available again.
+3. The API token stays valid in Paperless-ngx. If nothing else uses it, create a new one under **My Profile**, which
+   replaces it, or delete it in the Django admin.
 
 ## Development
 
